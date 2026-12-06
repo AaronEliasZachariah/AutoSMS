@@ -5,16 +5,12 @@
     <string name="appbar_scrolling_view_behavior">com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior</string>
     
     <!-- New strings for phone number functionality -->
-    <string name="recipient">Recipient</string>
     <string name="message">Message</string>
     <string name="contact">Contact</string>
     <string name="phone_number">Phone Number</string>
-    <string name="select_contact">Select Contact</string>
     <string name="enter_phone_number">Enter phone number</string>
-    <string name="phone_number_helper">Enter the phone number to send SMS to</string>
     <string name="no_contact_selected">No contact selected</string>
     <string name="please_select_contact">Please select a contact</string>
-    <string name="please_enter_phone_number">Please enter a phone number</string>
     <string name="please_enter_valid_phone_number">Please enter a valid phone number</string>
     <string name="phone_display_format">Phone: %s</string>
     
@@ -33,6 +29,7 @@
         <item>Daily</item>
         <item>Weekly</item>
         <item>Monthly</item>
+        <item>Yearly</item>
         <item>Custom</item>
     </string-array>
 
@@ -65,12 +62,9 @@
     <!-- Main activity -->
     <string name="permissions_granted">Permissions granted</string>
     <string name="battery_optimization">Battery Optimization</string>
-    <string name="battery_optimization_message">To ensure your scheduled messages are sent exactly on time, AutoSMS needs to operate without background restrictions.\n\nPlease select \'No restrictions\' or \'Unrestricted\' in the following settings screen.</string>
+    <string name="battery_optimization_message">Some phones pause apps in the background to save battery, which can delay scheduled messages.\n\nOn the next screen, find AutoSMS and choose \'Don\'t optimise\' (or \'Unrestricted\'). This is optional.</string>
     <string name="open_settings">Open Settings</string>
     <string name="later">Later</string>
-    <string name="permissions_required">Permissions Required</string>
-    <string name="permissions_required_message">AutoSMS requires SMS permission to function properly. Please grant this permission in Settings.</string>
-    <string name="settings_button">Settings</string>
     <string name="cancel_button">Cancel</string>
     <string name="delete_schedule">Delete Schedule</string>
     <string name="delete_schedule_confirm">Are you sure you want to delete the SMS schedule for %s?</string>
@@ -94,112 +88,55 @@
         <item>No limit</item>
     </string-array>
 
-    <!-- AI Auto Replies (premium) -->
-    <string name="auto_reply_title">AI Auto Replies</string>
-    <string name="auto_reply_subtitle">Premium · Reply to texts automatically with Gemini</string>
-    <string name="auto_reply_listener_label">AutoSMS Auto Reply</string>
-    <string name="auto_reply_empty">No auto-reply rules yet.\nTap + to add one.</string>
-    <string name="auto_reply_add">Add auto-reply rule</string>
-    <string name="auto_reply_edit_title">Edit auto-reply rule</string>
-    <string name="auto_reply_add_title">Add auto-reply rule</string>
-    <string name="auto_reply_display_name">Label</string>
-    <string name="auto_reply_display_name_helper">A name you\'ll recognise (e.g. \"Mum\")</string>
-    <string name="auto_reply_prompt">Reply instructions</string>
-    <string name="auto_reply_prompt_helper">Describe how the AI should reply, e.g. \"Politely say I\'m driving and will reply later.\"</string>
-    <string name="auto_reply_enabled">Rule enabled</string>
-    <string name="auto_reply_test">Test reply</string>
-    <string name="auto_reply_test_inbound">Sample message: \"Hey, are you free for lunch?\"</string>
-    <string name="auto_reply_save">Save rule</string>
-    <string name="auto_reply_setup_title">Allow notification access</string>
-    <string name="auto_reply_setup_body">To reply to incoming texts on your behalf, AutoSMS needs notification access. We only read SMS notifications from your messaging app — nothing else — and only to send replies for the rules you configure.\n\nNo SMS permissions are requested. Replies are sent through your existing SMS app.</string>
-    <string name="auto_reply_setup_open">Open notification access settings</string>
-    <string name="auto_reply_setup_done">Notification access granted</string>
-    <string name="auto_reply_premium_locked">Premium feature</string>
-    <string name="auto_reply_premium_locked_body">Subscribe to unlock AI auto-replies.</string>
-    <string name="auto_reply_subscribe">Subscribe</string>
-    <string name="auto_reply_restore">Restore purchases</string>
-    <string name="auto_reply_premium_active">You\'re subscribed — auto-replies are active.</string>
-    <string name="auto_reply_delete_confirm">Delete this auto-reply rule?</string>
 
-    <!-- Add/Edit Rule — sectioned redesign -->
-    <string name="auto_reply_section_who">Who triggers this rule</string>
-    <string name="auto_reply_section_prompt">How should the AI reply</string>
-    <string name="auto_reply_section_prompt_intro">Tell the AI what to say. Be specific about tone and what information to share.</string>
-    <string name="auto_reply_section_test">Try it out</string>
-    <string name="auto_reply_pick_contact">Choose a contact</string>
-    <string name="auto_reply_enter_manually">Or enter a number manually</string>
-    <string name="auto_reply_change">Change</string>
-    <string name="auto_reply_manual_number_hint">Phone number</string>
-    <string name="auto_reply_rule_name">Name (optional)</string>
-    <string name="auto_reply_rule_name_helper">Shown in your rules list. Auto-filled when you pick a contact.</string>
-    <string name="auto_reply_prompt_hint">Reply instructions</string>
-    <string name="auto_reply_prompt_examples_label">Quick starters — tap to use</string>
-    <string name="auto_reply_test_result_label">Sample reply</string>
-    <string name="auto_reply_enabled_helper">Off = the AI won\'t reply to this contact.</string>
+    <!-- SEND_SMS prominent disclosure (shown before the system permission dialog) -->
+    <string name="disclosure_title">AutoSMS needs permission to send SMS</string>
+    <string name="disclosure_body">AutoSMS uses the SMS permission only to automatically send the messages you schedule, to the people you choose, at the times and repeat rules you set.</string>
+    <string name="disclosure_point_send">• Messages are sent only for schedules you create, and only while they are switched on.</string>
+    <string name="disclosure_point_never_read">• AutoSMS never reads your messages or your contacts.</string>
+    <string name="disclosure_point_no_data">• No data leaves your phone. Your schedules are stored only on this device.</string>
+    <string name="disclosure_not_now_explainer">If you choose Not now, AutoSMS will remind you with a notification when a message is due, and open your SMS app with it ready to send in one tap.</string>
+    <string name="disclosure_continue">Continue</string>
+    <string name="disclosure_not_now">Not now</string>
+    <string name="disclosure_open_settings_hint">SMS permission is turned off. To allow automatic sending, open Settings › Permissions › SMS and choose Allow.</string>
 
-    <string-array name="auto_reply_prompt_examples">
-        <item>Politely say I\'m driving and will reply when I stop.</item>
-        <item>Tell them I\'m in a meeting until 3pm and will respond afterwards.</item>
-        <item>Reply warmly that I\'ll get back to them by end of day.</item>
-        <item>Let them know I\'m on holiday until next Monday and check email is monitored.</item>
-        <item>Thank them for their message and confirm I\'ve seen it.</item>
-    </string-array>
+    <!-- Reminder (tap-to-send) mode banner on the main screen -->
+    <string name="reminder_mode_title">Reminder mode</string>
+    <string name="reminder_mode_body">SMS permission is off, so you\'ll get a notification to tap and send each message yourself.</string>
+    <string name="reminder_mode_enable">Turn on automatic sending</string>
 
-    <!-- Auto-reply list — surfaced action cards (replaces overflow menu hunting) -->
-    <string name="auto_reply_action_documents">Context documents</string>
-    <string name="auto_reply_action_documents_sub">Background notes the AI references</string>
-    <string name="auto_reply_action_setup_ok">Notification access · Granted</string>
-    <string name="auto_reply_action_setup_needed">Notification access · Needed</string>
-    <string name="auto_reply_action_setup_sub_ok">Listening for incoming SMS.</string>
-    <string name="auto_reply_action_setup_sub_needed">Required to read incoming SMS notifications.</string>
-    <string name="auto_reply_documents_count_zero">No documents yet</string>
-    <string name="auto_reply_documents_count_one">1 document</string>
-    <string name="auto_reply_documents_count_many">%d documents</string>
-    <string name="auto_reply_section_rules">Your rules</string>
-    <string name="auto_reply_fab_add">New rule</string>
+    <!-- Tap-to-send fallback notification -->
+    <string name="fallback_channel_name">Messages ready to send</string>
+    <string name="fallback_channel_description">Shown when a scheduled message is due and automatic sending is off.</string>
+    <string name="fallback_notification_title">Message to %1$s is ready</string>
+    <string name="fallback_notification_action">Open to send</string>
 
-    <!-- Context documents (premium AI grounding) -->
-    <string name="context_documents_title">Context documents</string>
-    <string name="context_documents_empty">No context documents yet.\nAdd notes, FAQs, or business hours so the AI can reference them when replying.</string>
-    <string name="context_document_add">Add context document</string>
-    <string name="context_document_add_title">Add context document</string>
-    <string name="context_document_edit_title">Edit context document</string>
-    <string name="context_document_title">Title</string>
-    <string name="context_document_content">Content</string>
-    <string name="context_document_content_helper">Plain text the AI can reference when replying. Up to 100,000 characters per document.</string>
-    <string name="context_document_import">Import a .txt file</string>
-    <string name="context_document_save">Save document</string>
-    <string name="context_document_saved">Document saved</string>
-    <string name="context_document_delete_confirm">Delete this document?</string>
+    <!-- Optional "sent" confirmation -->
+    <string name="sent_channel_name">Sent confirmations</string>
+    <string name="sent_channel_description">Optional notice after a scheduled message is sent automatically.</string>
+    <string name="sent_notification_title">Sent to %1$s</string>
+    <string name="sent_notification_failed">Couldn\'t send to %1$s. Check your signal and the number.</string>
+    <string name="notify_on_send">Notify me when sent</string>
+    <string name="notify_on_send_subtitle">Shows a notification each time this message is sent automatically.</string>
+
+    <!-- Multiple recipients -->
+    <string name="recipients_label">Recipients</string>
+    <string name="recipients_helper">Each person gets their own separate SMS (not a group chat).</string>
+    <string name="add_contact">Add contact</string>
+    <string name="add_number">Add number</string>
+    <string name="remove_recipient">Remove %1$s</string>
+    <string name="phone_numbers_helper">Separate several numbers with commas</string>
+    <string name="recipient_already_added">Already added</string>
+
+    <!-- Exact alarms (Android 12+) -->
+    <string name="exact_alarm_title">Send at the exact minute</string>
+    <string name="exact_alarm_message">To send your messages exactly on time, allow AutoSMS to set alarms and reminders. Without it, messages are still sent, but may be a few minutes late.</string>
 
     <!-- Main screen polish -->
     <string name="main_section_schedules">Scheduled messages</string>
     <string name="main_empty_title">No schedules yet</string>
     <string name="main_empty_subtitle">Tap the + button to create your first scheduled SMS.</string>
     <string name="main_fab_add">Add a scheduled SMS</string>
-
-    <!-- Premium screen polish -->
-    <string name="premium_hero_title">AutoSMS Premium</string>
-    <string name="premium_feature_replies">AI auto-replies powered by Gemini</string>
-    <string name="premium_feature_replies_sub">Reply to incoming texts automatically based on per-contact instructions you write.</string>
-    <string name="premium_feature_context">Context documents</string>
-    <string name="premium_feature_context_sub">Add notes, FAQs, or business hours and the AI uses them to ground every reply.</string>
-    <string name="premium_feature_safe">Sent through your SMS app</string>
-    <string name="premium_feature_safe_sub">Replies go through your existing messaging app — no special SMS permissions ever requested.</string>
-    <string name="premium_no_offer">Subscription pricing isn\'t available right now. Check your internet connection or try again later.</string>
-    <string name="premium_legal">Subscription auto-renews unless cancelled. Manage in Google Play. Trial period and pricing shown in checkout.</string>
-
-    <!-- Setup screen polish -->
-    <string name="auto_reply_setup_step1">Open notification access</string>
-    <string name="auto_reply_setup_step1_sub">Find AutoSMS in the list and toggle it on.</string>
-    <string name="auto_reply_setup_step2">Return to AutoSMS</string>
-    <string name="auto_reply_setup_step2_sub">We\'ll re-bind automatically and start watching for incoming SMS.</string>
-    <string name="auto_reply_setup_status_pending">Permission needed</string>
-    <string name="auto_reply_setup_status_done">Permission granted</string>
-
-    <!-- Auto-reply list polish -->
-    <string name="auto_reply_empty_title">No auto-reply rules yet</string>
-    <string name="auto_reply_empty_subtitle">Tap + to choose a contact and tell the AI how to reply.</string>
 
     <!-- Generic actions used across new screens -->
     <string name="action_edit">Edit</string>

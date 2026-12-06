@@ -7,22 +7,17 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(
-        entities = [
-            SmsSchedule::class,
-            AutoReplyRule::class,
-            AutoReplyHistory::class,
-            ContextDocument::class
-        ],
-        version = 10,
-        exportSchema = false
-)
+/**
+ * v8  = shipped in 1.7 (sms_schedules only).
+ * v9/v10 = unreleased AI auto-reply builds (extra tables; code lives on branch feature/ai-auto-reply).
+ * v11 = 1.8: sms_schedules only again (+ notifyOnSend column). Any AI tables from internal
+ *       test builds are dropped. Multiple recipients reuse the existing columns (no change).
+ * If the AI feature is merged back later, bump to v12 and recreate its tables in a 11->12 migration.
+ */
+@Database(entities = [SmsSchedule::class], version = 11, exportSchema = false)
 abstract class SmsScheduleDatabase : RoomDatabase() {
 
     abstract fun smsScheduleDao(): SmsScheduleDao
-    abstract fun autoReplyRuleDao(): AutoReplyRuleDao
-    abstract fun autoReplyHistoryDao(): AutoReplyHistoryDao
-    abstract fun contextDocumentDao(): ContextDocumentDao
 
     companion object {
         @Volatile private var INSTANCE: SmsScheduleDatabase? = null
@@ -35,45 +30,31 @@ abstract class SmsScheduleDatabase : RoomDatabase() {
             }
         }
 
-        // Adds AI auto-reply tables. Empty on first creation, populated when
-        // the user starts adding rules from the new premium feature.
-        private val MIGRATION_8_9 = object : Migration(8, 9) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                        "CREATE TABLE IF NOT EXISTS auto_reply_rules (" +
-                                "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
-                                "displayName TEXT NOT NULL, " +
-                                "phoneNumber TEXT NOT NULL, " +
-                                "systemPrompt TEXT NOT NULL, " +
-                                "isEnabled INTEGER NOT NULL DEFAULT 1, " +
-                                "createdAt INTEGER NOT NULL)"
-                )
-                db.execSQL(
-                        "CREATE TABLE IF NOT EXISTS auto_reply_history (" +
-                                "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
-                                "ruleId INTEGER, " +
-                                "phoneNumber TEXT NOT NULL, " +
-                                "inboundText TEXT NOT NULL, " +
-                                "replyText TEXT, " +
-                                "status TEXT NOT NULL, " +
-                                "errorMessage TEXT, " +
-                                "timestamp INTEGER NOT NULL)"
-                )
-            }
+        private fun addNotifyOnSend(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE sms_schedules ADD COLUMN notifyOnSend INTEGER NOT NULL DEFAULT 0")
         }
 
-        // Adds the context_documents table for AI prompt grounding.
-        private val MIGRATION_9_10 = object : Migration(9, 10) {
+        // 1.7 (v8) -> 1.8 (v11)
+        private val MIGRATION_8_11 = object : Migration(8, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) = addNotifyOnSend(db)
+        }
+
+        // Internal AI test builds (v9/v10) -> 1.8: drop the AI tables, keep schedules.
+        private fun dropAiTables(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP TABLE IF EXISTS auto_reply_rules")
+            db.execSQL("DROP TABLE IF EXISTS auto_reply_history")
+            db.execSQL("DROP TABLE IF EXISTS context_documents")
+        }
+        private val MIGRATION_9_11 = object : Migration(9, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                        "CREATE TABLE IF NOT EXISTS context_documents (" +
-                                "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
-                                "title TEXT NOT NULL, " +
-                                "content TEXT NOT NULL, " +
-                                "isEnabled INTEGER NOT NULL DEFAULT 1, " +
-                                "createdAt INTEGER NOT NULL, " +
-                                "updatedAt INTEGER NOT NULL)"
-                )
+                dropAiTables(db)
+                addNotifyOnSend(db)
+            }
+        }
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                dropAiTables(db)
+                addNotifyOnSend(db)
             }
         }
 
@@ -86,8 +67,13 @@ abstract class SmsScheduleDatabase : RoomDatabase() {
                                                 SmsScheduleDatabase::class.java,
                                                 "sms_schedule_database"
                                         )
-                                        .addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
-                                        .fallbackToDestructiveMigration()
+                                        .addMigrations(
+                                                MIGRATION_7_8,
+                                                MIGRATION_8_11,
+                                                MIGRATION_9_11,
+                                                MIGRATION_10_11
+                                        )
+                                        .fallbackToDestructiveMigration(dropAllTables = true)
                                         .build()
                         INSTANCE = instance
                         instance

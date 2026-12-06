@@ -4,11 +4,14 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import androidx.work.WorkManager
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.receiver.AlarmReceiver
-import java.util.*
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 class SmsScheduleManager(private val context: Context) {
 
@@ -75,10 +78,23 @@ class SmsScheduleManager(private val context: Context) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // setAlarmClock is the last resort option if nothing elsee works: it is  exempt from Doze, standby buckets, and all battery restrictions. setExactAndAllowWhileIdle dies after ~10 days in the restricted bucket; this doesn't.
-        
-        val alarmInfo = AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent)
-        alarmManager.setAlarmClock(alarmInfo, pendingIntent)
+        // setAlarmClock is exempt from Doze, standby buckets, and battery restrictions.
+        // setExactAndAllowWhileIdle dies after ~10 days in the restricted bucket; this doesn't.
+        // On Android 12+ it needs the user-granted "Alarms & reminders" access
+        // (SCHEDULE_EXACT_ALARM, denied by default on 13+ for new installs). Without it we
+        // fall back to an inexact while-idle alarm so the schedule still fires, just
+        // possibly a few minutes late; BootReceiver upgrades it once access is granted.
+        if (canScheduleExact()) {
+            try {
+                val alarmInfo = AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent)
+                alarmManager.setAlarmClock(alarmInfo, pendingIntent)
+            } catch (e: SecurityException) {
+                Log.w("SmsScheduleManager", "Exact alarm refused, using inexact", e)
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+            }
+        } else {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+        }
 
         alarmPrefs.edit().putLong("alarm_${schedule.id}", triggerAtMillis).apply()
 
@@ -107,6 +123,9 @@ class SmsScheduleManager(private val context: Context) {
         Log.d("SmsScheduleManager", "Cancelled alarm + work for schedule ID: $scheduleId")
     }
 
+    fun canScheduleExact(): Boolean =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+
     fun getStoredAlarmTime(scheduleId: Long): Long {
         return alarmPrefs.getLong("alarm_$scheduleId", 0)
     }
@@ -130,6 +149,15 @@ class SmsScheduleManager(private val context: Context) {
 
         // need this for monthly — e.g. 31st in Feb becomes 28th
         val originalDayOfMonth = anchor.get(Calendar.DAY_OF_MONTH)
+        // and this for yearly — the calendar date (not "every 365 days"). A Feb 29
+        // schedule fires on Feb 28 in common years and back on Feb 29 in leap years.
+        val originalMonth = anchor.get(Calendar.MONTH)
+        fun clampToOriginalYearlyDate() {
+            anchor.set(Calendar.DAY_OF_MONTH, 1)
+            anchor.set(Calendar.MONTH, originalMonth)
+            val maxDay = anchor.getActualMaximum(Calendar.DAY_OF_MONTH)
+            anchor.set(Calendar.DAY_OF_MONTH, minOf(originalDayOfMonth, maxDay))
+        }
 
         // if the anchor is way in the past, jump forward in big steps so we don't loop forever
         if (anchor.timeInMillis < now.timeInMillis) {
@@ -160,6 +188,14 @@ class SmsScheduleManager(private val context: Context) {
                             val targetDay =
                                     if (originalDayOfMonth > maxDay) maxDay else originalDayOfMonth
                             anchor.set(Calendar.DAY_OF_MONTH, targetDay)
+                        }
+                    }
+                    SmsSchedule.FREQUENCY_YEARLY -> {
+                        // 366-day steps under-shoot, so the loop below finishes the job
+                        val approxYears = diffMillis / (86400000L * 366)
+                        if (approxYears > 1) {
+                            anchor.add(Calendar.YEAR, (approxYears - 1).toInt())
+                            clampToOriginalYearlyDate()
                         }
                     }
                     SmsSchedule.FREQUENCY_CUSTOM -> {
@@ -200,6 +236,10 @@ class SmsScheduleManager(private val context: Context) {
                         val targetDay =
                                 if (originalDayOfMonth > maxDay) maxDay else originalDayOfMonth
                         anchor.set(Calendar.DAY_OF_MONTH, targetDay)
+                    }
+                    SmsSchedule.FREQUENCY_YEARLY -> {
+                        anchor.add(Calendar.YEAR, 1)
+                        clampToOriginalYearlyDate()
                     }
                     SmsSchedule.FREQUENCY_CUSTOM -> {
                         val p = if (schedule.period < 1) 1 else schedule.period

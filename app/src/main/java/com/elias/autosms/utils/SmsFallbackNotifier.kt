@@ -1,0 +1,135 @@
+package com.elias.autosms.utils
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
+import com.elias.autosms.R
+import com.elias.autosms.data.Recipient
+import com.elias.autosms.data.SmsSchedule
+import com.elias.autosms.ui.MainActivity
+
+/**
+ * Permission-free fallback used when SEND_SMS is not granted: when a schedule is
+ * due we post a notification that opens the user's default SMS app with the
+ * recipient and message already filled in, so sending is one tap.
+ */
+object SmsFallbackNotifier {
+    private const val TAG = "SmsFallbackNotifier"
+    const val CHANNEL_ID = "tap_to_send"
+    const val SENT_CHANNEL_ID = "sent_confirmations"
+
+    fun createChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.fallback_channel_name),
+                NotificationManager.IMPORTANCE_HIGH
+        ).apply { description = context.getString(R.string.fallback_channel_description) }
+        val sentChannel = NotificationChannel(
+                SENT_CHANNEL_ID,
+                context.getString(R.string.sent_channel_name),
+                NotificationManager.IMPORTANCE_LOW
+        ).apply { description = context.getString(R.string.sent_channel_description) }
+        context.getSystemService(NotificationManager::class.java)
+                ?.createNotificationChannels(listOf(channel, sentChannel))
+    }
+
+    fun buildComposeIntent(phoneNumber: String, message: String): Intent =
+            Intent(Intent.ACTION_SENDTO, ("smsto:" + Uri.encode(phoneNumber)).toUri()).apply {
+                putExtra("sms_body", message)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+
+    fun canPostNotifications(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+        ) return false
+        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    /**
+     * Posts one "tap to send" notification per recipient, so each person still gets
+     * an individual message. @return true if at least one notification was posted.
+     */
+    fun notifyDue(context: Context, schedule: SmsSchedule): Boolean {
+        if (!canPostNotifications(context)) {
+            Log.w(TAG, "Notifications not allowed; can't show tap-to-send for ${schedule.id}")
+            return false
+        }
+        var posted = false
+        schedule.recipients().forEachIndexed { index, r ->
+            val compose = buildComposeIntent(r.number, schedule.message)
+            // Direct activity PendingIntent (no trampoline) — required on Android 12+.
+            val contentIntent = PendingIntent.getActivity(
+                    context,
+                    requestCode(schedule.id, index),
+                    compose,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_notification_send)
+                    .setContentTitle(context.getString(R.string.fallback_notification_title, r.name))
+                    .setContentText(schedule.message)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(schedule.message))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                    .setContentIntent(contentIntent)
+                    .addAction(0, context.getString(R.string.fallback_notification_action), contentIntent)
+                    .setAutoCancel(true)
+                    .build()
+            posted = post(context, tagFor(schedule.id), index, notification) || posted
+        }
+        return posted
+    }
+
+    /** Optional confirmation after an automated send (per-schedule "Notify me when sent"). */
+    fun notifySent(context: Context, schedule: SmsSchedule, sent: List<Recipient>, failed: List<Recipient>) {
+        if (!canPostNotifications(context)) return
+        val names = sent.joinToString(", ") { it.name }
+        val text = if (failed.isEmpty()) schedule.message
+                   else context.getString(R.string.sent_notification_failed, failed.joinToString(", ") { it.name })
+        val open = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, SENT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_send)
+                .setContentTitle(context.getString(R.string.sent_notification_title, names))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+        post(context, "sent_${schedule.id}", 0, notification)
+    }
+
+    private fun post(context: Context, tag: String, id: Int, notification: android.app.Notification): Boolean =
+            try {
+                NotificationManagerCompat.from(context).notify(tag, id, notification)
+                true
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Notification permission revoked", e)
+                false
+            }
+
+    private fun tagFor(scheduleId: Long) = "due_$scheduleId"
+
+    // Unique per (schedule, recipient) so PendingIntents don't overwrite each other.
+    private fun requestCode(scheduleId: Long, index: Int) = (scheduleId.toInt() shl 6) + index
+}

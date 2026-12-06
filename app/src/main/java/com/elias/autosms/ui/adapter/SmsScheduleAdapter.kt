@@ -36,8 +36,8 @@ class SmsScheduleAdapter(
                 onDeleteClick: (SmsSchedule) -> Unit
         ) {
             binding.apply {
-                textContactName.text = schedule.contactName
-                textPhoneNumber.text = schedule.phoneNumber
+                textContactName.text = schedule.recipientSummary()
+                textPhoneNumber.text = schedule.phoneSummary()
                 textMessage.text = schedule.message
                 textTime.text = schedule.getFormattedTime()
 

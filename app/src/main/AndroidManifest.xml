@@ -2,30 +2,49 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Core function: send the SMS messages the user schedules, at the time and
+         repeat rule they choose. Requested only after the in-app disclosure
+         (PermissionDisclosureActivity). If denied, schedules fall back to a
+         notification that opens the default SMS app prefilled (no permission). -->
     <uses-permission android:name="android.permission.SEND_SMS" />
 
+    <!-- Alarms don't survive a reboot or an app update; BootReceiver re-arms them. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Keeps the CPU awake for the few seconds between the alarm firing and the
+         send completing (also merged in by WorkManager). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Exact delivery at the user's chosen minute (AlarmManager.setAlarmClock).
+         User-grantable "Alarms & reminders" special access; if it's not granted we
+         fall back to an inexact alarm. USE_EXACT_ALARM is deliberately NOT used:
+         Play restricts it to alarm-clock and calendar apps. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Android 13+: needed to show the "tap to send" notification when SMS
+         permission is off, and nothing else. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Deliberately NOT requested:
+         - RECEIVE_SMS / READ_SMS / READ_CONTACTS: the app never reads messages or
+           contacts. The contact picker uses ACTION_PICK, which grants one-off access
+           to the single contact the user taps.
+         - REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: setAlarmClock() is already exempt
+           from Doze/App Standby, so we only link to the system battery settings list
+           (ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), which needs no permission.
+         - INTERNET: nothing leaves the phone. -->
 
-    <!-- Optional permission for better reliability -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Merged in by WorkManager for expedited/foreground work, which this app
+         never uses. Removed so no foreground-service declaration is needed. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
 
-    <!-- Vertex AI / Firebase calls. -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Used by the AI auto-reply contact picker only; rules can also be created
-         from a raw phone number with no contacts access. -->
-    <uses-permission android:name="android.permission.READ_CONTACTS" />
-
-    <!-- Deliberately NOT requested: RECEIVE_SMS / READ_SMS. Those are restricted
-         by Google Play's SMS & Call Log policy to default SMS handlers. We use
-         NotificationListenerService + the system messenger's RemoteInput Reply
-         action instead, which keeps us policy-compliant. -->
-
-    <!-- Declare telephony feature as not required for ChromeOS compatibility -->
+    <!-- Declare telephony feature as not required for ChromeOS / tablet compatibility -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
+    <!-- Lets the "tap to send" notification check that an SMS app exists (package visibility). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+    </queries>
 
     <application
         android:name=".AutoSMSApplication"
@@ -40,14 +59,15 @@
         android:largeHeap="false"
         android:hardwareAccelerated="true"
         android:usesCleartextTraffic="false"
-        tools:targetApi="31">
+        android:enableOnBackInvokedCallback="true"
+        tools:targetApi="36">
 
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/Theme.App.Starting"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -60,61 +80,14 @@
             android:exported="false"
             android:parentActivityName=".ui.MainActivity"
             android:launchMode="singleTop"
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- AI auto-reply screens (premium feature). -->
+        <!-- Prominent disclosure shown before the SEND_SMS runtime prompt. -->
         <activity
-            android:name=".ui.AutoReplyListActivity"
+            android:name=".ui.PermissionDisclosureActivity"
             android:exported="false"
-            android:parentActivityName=".ui.MainActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".ui.AddEditAutoReplyRuleActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.AutoReplyListActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".ui.AutoReplySetupActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.AutoReplyListActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
-
-        <activity
-            android:name=".ui.PremiumActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.MainActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
-
-        <activity
-            android:name=".ui.ContextDocumentListActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.AutoReplyListActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".ui.AddEditContextDocumentActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.ContextDocumentListActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:windowSoftInputMode="adjustResize" />
-
-        <!-- Watches notifications posted by the user's SMS app and fulfils the
-             notification's RemoteInput Reply action with a Gemini-generated reply. -->
-        <service
-            android:name=".service.SmsNotificationListenerService"
-            android:exported="true"
-            android:label="@string/auto_reply_listener_label"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
+            android:parentActivityName=".ui.MainActivity" />
 
         <!-- gets woken by AlarmManager when it's time to send; kicks off the SMS job -->
         <receiver
@@ -122,20 +95,24 @@
             android:exported="false" />
 
         <!-- alarms don't survive reboot, so we reschedule all enabled ones here.
-             BOOT_COMPLETED and MY_PACKAGE_REPLACED must be in separate filters because
-             putting <data scheme="package"> in the same filter would block BOOT_COMPLETED
-             (it carries no data URI, so the data test fails and the broadcast is never delivered). -->
+             Each action lives in its own filter: putting <data scheme="package"> in a
+             shared filter would block BOOT_COMPLETED (it carries no data URI). The
+             exact-alarm state change lets us upgrade inexact alarms to exact ones as
+             soon as the user grants "Alarms & reminders". -->
         <receiver
             android:name=".receiver.BootReceiver"
             android:exported="false">
-            <intent-filter android:priority="1000">
+            <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
-            <intent-filter android:priority="1000">
+            <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
 
     </application>
 
-</manifest> 
+</manifest>

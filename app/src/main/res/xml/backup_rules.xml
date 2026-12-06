@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- The Room database now stores SMS message bodies, AI prompts, and
-         user-supplied context documents — all sensitive. Exclude the entire
+    <!-- The Room database stores scheduled SMS message bodies and recipient
+         numbers — sensitive. Exclude the entire
          database file from cloud backups so a compromised Google account
-         can't leak it. Users restore by re-creating schedules / rules. -->
+         can't leak it. Users restore by re-creating schedules. -->
     <exclude domain="database" path="sms_schedule_database" />
     <exclude domain="database" path="sms_schedule_database-shm" />
     <exclude domain="database" path="sms_schedule_database-wal" />

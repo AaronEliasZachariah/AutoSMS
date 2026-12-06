@@ -5,8 +5,12 @@ import android.telephony.SmsManager
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.elias.autosms.data.Recipient
+import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.data.SmsScheduleDatabase
-import java.util.*
+import com.elias.autosms.utils.AppPrefs
+import com.elias.autosms.utils.SmsFallbackNotifier
+import com.elias.autosms.utils.SmsPermission
 
 class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -20,10 +24,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         val database = SmsScheduleDatabase.getDatabase(applicationContext)
 
         return try {
-            val contactName = inputData.getString("contactName") ?: ""
-            val phoneNumber = inputData.getString("phoneNumber") ?: ""
-
-            Log.d("SmsWorker", "Attempting to send SMS to $contactName ($phoneNumber)")
+            Log.d("SmsWorker", "Running schedule $scheduleId")
 
             // Verify the schedule is still enabled
             val schedule = database.smsScheduleDao().getScheduleById(scheduleId)
@@ -52,9 +53,10 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 }
             }
 
-            // Validate phone number
-            if (phoneNumber.isEmpty()) {
-                Log.e("SmsWorker", "Invalid phone number")
+            // Always read recipients from the DB (not the alarm extras) so edits apply.
+            val recipients = schedule.recipients()
+            if (recipients.isEmpty()) {
+                Log.e("SmsWorker", "Schedule $scheduleId has no recipients")
                 return Result.failure()
             }
 
@@ -66,14 +68,48 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 return Result.failure()
             }
 
-            // Send SMS
-            sendSms(phoneNumber, messageToSend)
-            Log.d("SmsWorker", "SMS sent successfully to $contactName")
+            if (!SmsPermission.isGranted(applicationContext)) {
+                // Permission-free fallback: notification that opens the SMS app prefilled.
+                smsSentSuccessfully = deliverViaNotification(schedule)
+                return Result.success()
+            }
+
+            // Send one individual SMS per recipient (never a group MMS). A failure for one
+            // number doesn't stop the others.
+            val sent = mutableListOf<Recipient>()
+            val failed = mutableListOf<Recipient>()
+            for (r in recipients) {
+                try {
+                    sendSms(r.number, messageToSend)
+                    sent += r
+                } catch (e: SecurityException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("SmsWorker", "Send failed for one recipient of $scheduleId", e)
+                    failed += r
+                }
+            }
+
+            if (sent.isEmpty()) {
+                // Nothing went out, so retrying can't duplicate anything.
+                return Result.retry()
+            }
+
+            Log.d("SmsWorker", "Schedule $scheduleId sent to ${sent.size}/${recipients.size}")
             smsSentSuccessfully = true
+            AppPrefs.recordSuccessfulSend(applicationContext)
+            if (schedule.notifyOnSend) {
+                SmsFallbackNotifier.notifySent(applicationContext, schedule, sent, failed)
+            }
+            // Partial failure: report it rather than retrying (a retry would re-send to
+            // the people who already got the message).
             Result.success()
         } catch (e: SecurityException) {
-            Log.e("SmsWorker", "SMS permission denied", e)
-            Result.failure() // Permissions won't self-fix, so we fail permanently
+            // Permission revoked between the check and the send (or OEM restriction).
+            Log.e("SmsWorker", "SMS permission denied, falling back to notification", e)
+            val schedule = database.smsScheduleDao().getScheduleById(scheduleId)
+            if (schedule != null) smsSentSuccessfully = deliverViaNotification(schedule)
+            Result.success()
         } catch (e: Exception) {
             Log.e("SmsWorker", "Error sending SMS, will retry", e)
             Result.retry() // Transient error (network, etc), so we retry
@@ -107,6 +143,14 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 Log.e("SmsWorker", "Failed to handle post-send schedule update", e)
             }
         }
+    }
+
+    // Posts the "tap to send" notification. Counts as delivered for one-off schedules
+    // (so they're disabled and don't fire again) but never towards the review prompt.
+    private fun deliverViaNotification(schedule: SmsSchedule): Boolean {
+        val posted = SmsFallbackNotifier.notifyDue(applicationContext, schedule)
+        Log.d("SmsWorker", "Fallback notification for ${schedule.id} posted=$posted")
+        return posted
     }
 
     // Sends an SMS, handling both single and multipart messages

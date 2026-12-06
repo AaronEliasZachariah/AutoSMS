@@ -9,6 +9,9 @@ import kotlinx.parcelize.Parcelize
 @Parcelize
 data class SmsSchedule(
         @PrimaryKey(autoGenerate = true) val id: Long = 0,
+        // One or more recipients. Multiple recipients are stored as parallel lists joined
+        // with RECIPIENT_SEPARATOR (see recipients() / packRecipients()); single-recipient
+        // rows from 1.7 are unchanged.
         val contactName: String,
         val phoneNumber: String,
         val message: String,
@@ -24,8 +27,33 @@ data class SmsSchedule(
         // whether to still send if the phone was off / out of service at the scheduled time
         val sendIfMissed: Boolean = true,
         // how many minutes past the target time we're still willing to send (-1 = no limit)
-        val missedCutoffMinutes: Int = DEFAULT_CUTOFF_MINUTES
+        val missedCutoffMinutes: Int = DEFAULT_CUTOFF_MINUTES,
+        // post a "Sent to …" notification after each automated send
+        val notifyOnSend: Boolean = false
 ) : Parcelable {
+
+    /** Each recipient as (displayName, phoneNumber). Every one is sent an individual SMS. */
+    fun recipients(): List<Recipient> {
+        val numbers = phoneNumber.split(RECIPIENT_SEPARATOR).map { it.trim() }
+        val names = contactName.split(RECIPIENT_SEPARATOR).map { it.trim() }
+        return numbers.mapIndexedNotNull { i, number ->
+            if (number.isEmpty()) null
+            else Recipient(names.getOrNull(i)?.ifEmpty { null } ?: number, number)
+        }
+    }
+
+    /** Human-readable "Mum, Dad +1" style summary for lists and notifications. */
+    fun recipientSummary(): String {
+        val r = recipients()
+        return when (r.size) {
+            0 -> contactName
+            1 -> r[0].name
+            2 -> "${r[0].name}, ${r[1].name}"
+            else -> "${r[0].name}, ${r[1].name} +${r.size - 2}"
+        }
+    }
+
+    fun phoneSummary(): String = recipients().joinToString(", ") { it.number }
 
     // Formats the time in 12-hour format with AM/PM for UI display
     fun getFormattedTime(): String {
@@ -47,11 +75,26 @@ data class SmsSchedule(
         const val FREQUENCY_DAILY = "Daily"
         const val FREQUENCY_WEEKLY = "Weekly"
         const val FREQUENCY_MONTHLY = "Monthly"
+        const val FREQUENCY_YEARLY = "Yearly"
         const val FREQUENCY_CUSTOM = "Custom"
         const val UNIT_HOURS = "Hours"
         const val UNIT_DAYS = "Days"
 
         const val DEFAULT_CUTOFF_MINUTES = 120
         const val CUTOFF_NO_LIMIT = -1
+
+        const val RECIPIENT_SEPARATOR = ";"
+
+        /** Returns (contactName, phoneNumber) column values for a recipient list. */
+        fun packRecipients(list: List<Recipient>): Pair<String, String> {
+            val names = list.joinToString(RECIPIENT_SEPARATOR) {
+                it.name.replace(RECIPIENT_SEPARATOR, ",").trim()
+            }
+            val numbers = list.joinToString(RECIPIENT_SEPARATOR) { it.number.trim() }
+            return names to numbers
+        }
     }
 }
+
+@Parcelize
+data class Recipient(val name: String, val number: String) : Parcelable

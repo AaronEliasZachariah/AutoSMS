@@ -29,10 +29,26 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/recipient"
+                    android:text="@string/recipients_label"
                     android:textSize="16sp"
                     android:textStyle="bold"
-                    android:layout_marginBottom="8dp" />
+                    android:layout_marginBottom="4dp" />
+
+                <!-- One chip per recipient; each gets an individual SMS. -->
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/chipGroupRecipients"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
+                    android:id="@+id/textRecipientsHelper"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:text="@string/recipients_helper"
+                    android:textSize="12sp"
+                    android:textColor="?android:attr/textColorSecondary" />
 
                 <com.google.android.material.button.MaterialButtonToggleGroup
                     android:id="@+id/toggleGroupContactType"
@@ -72,7 +88,7 @@
                         android:id="@+id/buttonSelectContact"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/select_contact"
+                        android:text="@string/add_contact"
                         android:layout_marginBottom="8dp"
                         style="@style/Widget.Material3.Button.OutlinedButton" />
 
@@ -95,17 +111,21 @@
                     android:visibility="gone">
 
                     <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/inputLayoutPhoneNumber"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:hint="@string/enter_phone_number"
-                        app:helperText="@string/phone_number_helper">
+                        app:helperText="@string/phone_numbers_helper"
+                        app:endIconMode="custom"
+                        app:endIconDrawable="@drawable/ic_add"
+                        app:endIconContentDescription="@string/add_number">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/editTextPhoneNumber"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:inputType="phone"
-                            android:maxLength="15" />
+                            android:imeOptions="actionDone"
+                            android:inputType="phone" />
 
                     </com.google.android.material.textfield.TextInputLayout>
 
@@ -307,6 +327,43 @@
                             android:text="2 hours" />
 
                     </com.google.android.material.textfield.TextInputLayout>
+
+                    <!-- Optional confirmation after each automated send -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:layout_marginEnd="8dp">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/notify_on_send"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/notify_on_send_subtitle"
+                                android:textSize="11sp"
+                                android:textColor="?android:attr/textColorSecondary"
+                                android:layout_marginTop="1dp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchNotifyOnSend"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
 
                 </LinearLayout>
 
