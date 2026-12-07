@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.elias.autosms.R
+import com.elias.autosms.data.MergeTags
 import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.ui.MainActivity
@@ -66,18 +67,19 @@ object SmsFallbackNotifier {
     fun notifyDue(
             context: Context,
             schedule: SmsSchedule,
-            recipients: List<Recipient> = schedule.recipients()
+            recipients: List<Recipient> = schedule.recipients(),
+            all: List<Recipient> = schedule.recipients()
     ): Boolean {
         if (!canPostNotifications(context)) {
             Log.w(TAG, "Notifications not allowed; can't show tap-to-send for ${schedule.id}")
             return false
         }
         var posted = false
-        val all = schedule.recipients()
         recipients.forEach { r ->
             // Index in the full list, so ids/request codes stay stable across partial runs.
             val index = all.indexOf(r).let { if (it < 0) all.size else it }
-            val compose = buildComposeIntent(r.number, schedule.message)
+            val text = MergeTags.apply(schedule.message, r.name)
+            val compose = buildComposeIntent(r.number, text)
             // Direct activity PendingIntent (no trampoline) — required on Android 12+.
             val contentIntent = PendingIntent.getActivity(
                     context,
@@ -88,8 +90,8 @@ object SmsFallbackNotifier {
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_notification_send)
                     .setContentTitle(context.getString(R.string.fallback_notification_title, r.name))
-                    .setContentText(schedule.message)
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(schedule.message))
+                    .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_REMINDER)
                     .setContentIntent(contentIntent)
@@ -104,9 +106,9 @@ object SmsFallbackNotifier {
     /** Optional confirmation after an automated send (per-schedule "Notify me when sent"). */
     fun notifySent(context: Context, schedule: SmsSchedule, sent: List<Recipient>, failed: List<Recipient>) {
         if (!canPostNotifications(context)) return
-        val failedNames = failed.joinToString(", ") { it.name }
+        val failedNames = namesSummary(failed)
         val title = if (sent.isEmpty()) context.getString(R.string.send_failed_notification_title, failedNames)
-                    else context.getString(R.string.sent_notification_title, sent.joinToString(", ") { it.name })
+                    else context.getString(R.string.sent_notification_title, namesSummary(sent))
         val text = if (failed.isEmpty()) schedule.message
                    else context.getString(R.string.sent_notification_failed, failedNames)
         val open = PendingIntent.getActivity(
@@ -128,6 +130,44 @@ object SmsFallbackNotifier {
         post(context, "sent_${schedule.id}", 0, notification)
     }
 
+    /**
+     * Posted when a group schedule fires but its group is empty or gone. Always shown
+     * (not gated by "Notify me when sent"): nothing was sent and the user should know.
+     */
+    fun notifyGroupSkipped(context: Context, schedule: SmsSchedule, groupName: String, deleted: Boolean) {
+        if (!canPostNotifications(context)) return
+        val title = context.getString(
+                if (deleted) R.string.group_skipped_deleted_title else R.string.group_skipped_empty_title,
+                groupName
+        )
+        val text = context.getString(
+                if (deleted) R.string.group_skipped_deleted_text else R.string.group_skipped_empty_text
+        )
+        val open = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, SENT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_send)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+        post(context, "skipped_${schedule.id}", 0, notification)
+    }
+
+    /** "Ann, Bob, Cy +12" so big groups don't produce a wall of text. */
+    private fun namesSummary(list: List<Recipient>): String {
+        val shown = list.take(3).joinToString(", ") { it.name }
+        return if (list.size > 3) "$shown +${list.size - 3}" else shown
+    }
+
     private fun post(context: Context, tag: String, id: Int, notification: android.app.Notification): Boolean =
             try {
                 NotificationManagerCompat.from(context).notify(tag, id, notification)
@@ -140,5 +180,5 @@ object SmsFallbackNotifier {
     private fun tagFor(scheduleId: Long) = "due_$scheduleId"
 
     // Unique per (schedule, recipient) so PendingIntents don't overwrite each other.
-    private fun requestCode(scheduleId: Long, index: Int) = (scheduleId.toInt() shl 6) + index
+    private fun requestCode(scheduleId: Long, index: Int) = (scheduleId.toInt() shl 12) + index
 }

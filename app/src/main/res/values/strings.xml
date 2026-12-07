@@ -142,4 +142,10 @@
     <!-- Generic actions used across new screens -->
     <string name="action_edit">Edit</string>
     <string name="action_delete">Delete</string>
+
+    <!-- Groups: skipped sends -->
+    <string name="group_skipped_empty_title">Not sent: %1$s has no members</string>
+    <string name="group_skipped_empty_text">Add people to the group in AutoSMS so the next message goes out.</string>
+    <string name="group_skipped_deleted_title">Not sent: group \'%1$s\' was deleted</string>
+    <string name="group_skipped_deleted_text">Edit this schedule and choose another group, or delete the schedule.</string>
 </resources>

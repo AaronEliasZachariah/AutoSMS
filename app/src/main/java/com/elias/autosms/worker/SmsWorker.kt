@@ -12,6 +12,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.elias.autosms.data.GroupResolution
+import com.elias.autosms.data.GroupResolver
+import com.elias.autosms.data.MergeTags
 import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.data.SmsScheduleDatabase
@@ -22,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -31,6 +35,8 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         private const val TAG = "SmsWorker"
         /** Total runs (first + retries) before we give up on recipients that failed. */
         const val MAX_ATTEMPTS = 3
+        /** Gap between consecutive recipients of one schedule (carrier throttling). */
+        const val SEND_DELAY_MS = 1_000L
         /** How long to wait for the radio's "sent" callbacks for one recipient. */
         private const val SENT_CALLBACK_TIMEOUT_MS = 60_000L
         private const val PROGRESS_PREFS = "sms_send_progress"
@@ -83,14 +89,24 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             }
 
             // Always read recipients from the DB (not the alarm extras) so edits apply.
-            val recipients = schedule.recipients()
+            // Group schedules resolve the group's members right now.
+            val recipients = if (schedule.groupId != null) {
+                resolveGroupRecipients(database, schedule)
+                        ?: run {
+                            // Group deleted or empty: tell the user, never send blind.
+                            clearProgress(scheduleId)
+                            if (!schedule.isRecurring) database.smsScheduleDao().updateEnabled(scheduleId, false)
+                            return Result.success()
+                        }
+            } else {
+                schedule.recipients()
+            }
             if (recipients.isEmpty()) {
                 Log.e(TAG, "Schedule $scheduleId has no recipients")
                 return Result.failure()
             }
 
-            val messageToSend = schedule.message
-            if (messageToSend.isEmpty()) {
+            if (schedule.message.isEmpty()) {
                 Log.e(TAG, "Empty message")
                 return Result.failure()
             }
@@ -102,7 +118,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
 
             if (!SmsPermission.isGranted(applicationContext)) {
                 // Permission-free fallback: notification that opens the SMS app prefilled.
-                smsSentSuccessfully = deliverViaNotification(schedule, pending) || alreadySent.isNotEmpty()
+                smsSentSuccessfully = deliverViaNotification(schedule, pending, recipients) || alreadySent.isNotEmpty()
                 clearProgress(scheduleId)
                 return Result.success()
             }
@@ -112,8 +128,10 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             val failed = mutableListOf<Recipient>()
             val unsent = mutableListOf<Recipient>()
             for ((index, r) in pending.withIndex()) {
+                // Pause between recipients so carriers don't throttle a burst of texts.
+                if (index > 0) delay(SEND_DELAY_MS)
                 val outcome = try {
-                    sendAndAwait(scheduleId, index, r, messageToSend)
+                    sendAndAwait(scheduleId, index, r, MergeTags.apply(schedule.message, r.name))
                 } catch (e: SecurityException) {
                     // Permission revoked mid-run: everyone not yet sent gets a tap-to-send instead.
                     Log.e(TAG, "SMS permission lost mid-send, falling back to notification", e)
@@ -129,7 +147,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             }
 
             if (unsent.isNotEmpty()) {
-                deliverViaNotification(schedule, unsent)
+                deliverViaNotification(schedule, unsent, recipients)
             }
 
             val sentNow = pending.filter { it !in failed && it !in unsent }
@@ -187,11 +205,36 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         }
     }
 
+    /** Members of the schedule's group as they are now, or null (after notifying) if there are none. */
+    private suspend fun resolveGroupRecipients(
+            database: SmsScheduleDatabase,
+            schedule: SmsSchedule
+    ): List<Recipient>? {
+        val dao = database.groupDao()
+        return when (val res = GroupResolver.resolve(schedule.groupId!!, dao::getGroup, dao::getMembers)) {
+            is GroupResolution.Ready -> res.recipients
+            is GroupResolution.Empty -> {
+                Log.w(TAG, "Group for schedule ${schedule.id} is empty, skipping")
+                SmsFallbackNotifier.notifyGroupSkipped(applicationContext, schedule, res.groupName, deleted = false)
+                null
+            }
+            GroupResolution.Deleted -> {
+                Log.w(TAG, "Group for schedule ${schedule.id} was deleted, skipping")
+                SmsFallbackNotifier.notifyGroupSkipped(applicationContext, schedule, schedule.contactName, deleted = true)
+                null
+            }
+        }
+    }
+
     // Posts the "tap to send" notification. Counts as delivered for one-off schedules
     // (so they're disabled and don't fire again) but never towards the review prompt.
-    private fun deliverViaNotification(schedule: SmsSchedule, recipients: List<Recipient>): Boolean {
+    private fun deliverViaNotification(
+            schedule: SmsSchedule,
+            recipients: List<Recipient>,
+            all: List<Recipient>
+    ): Boolean {
         if (recipients.isEmpty()) return false
-        val posted = SmsFallbackNotifier.notifyDue(applicationContext, schedule, recipients)
+        val posted = SmsFallbackNotifier.notifyDue(applicationContext, schedule, recipients, all)
         Log.d(TAG, "Fallback notification for ${schedule.id} posted=$posted")
         return posted
     }
