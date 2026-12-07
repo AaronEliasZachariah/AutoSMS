@@ -58,6 +58,13 @@ android {
     }
 }
 
+// Export the Room schema (app/schemas) so migrations can be checked against it.
+kapt {
+    arguments {
+        arg("room.schemaLocation", "$projectDir/schemas")
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
@@ -96,6 +103,9 @@ dependencies {
 
     // Testing
     testImplementation("junit:junit:4.13.2")
+    // JVM-only SQLite + JSON for the Room migration test (no device needed)
+    testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }

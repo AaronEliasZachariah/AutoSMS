@@ -91,10 +91,10 @@
 
     <!-- SEND_SMS prominent disclosure (shown before the system permission dialog) -->
     <string name="disclosure_title">AutoSMS needs permission to send SMS</string>
-    <string name="disclosure_body">AutoSMS uses the SMS permission only to automatically send the messages you schedule, to the people you choose, at the times and repeat rules you set.</string>
+    <string name="disclosure_body">AutoSMS uses the SMS permission only to automate sending the messages you set up: when a schedule\'s trigger (the date, time and repeat rule you choose) is reached, it sends your message to the people you picked, without you having to open the app.</string>
     <string name="disclosure_point_send">• Messages are sent only for schedules you create, and only while they are switched on.</string>
-    <string name="disclosure_point_never_read">• AutoSMS never reads your messages or your contacts.</string>
-    <string name="disclosure_point_no_data">• No data leaves your phone. Your schedules are stored only on this device.</string>
+    <string name="disclosure_point_never_read">• AutoSMS never reads your SMS messages. It doesn\'t access your contacts list: it only gets the name and number of a contact you pick yourself.</string>
+    <string name="disclosure_point_no_data">• Your schedules are stored only on this device. AutoSMS has no servers and no internet access: the only thing that leaves your phone is the SMS itself, sent through your carrier to the recipient you chose.</string>
     <string name="disclosure_not_now_explainer">If you choose Not now, AutoSMS will remind you with a notification when a message is due, and open your SMS app with it ready to send in one tap.</string>
     <string name="disclosure_continue">Continue</string>
     <string name="disclosure_not_now">Not now</string>
@@ -113,8 +113,9 @@
 
     <!-- Optional "sent" confirmation -->
     <string name="sent_channel_name">Sent confirmations</string>
-    <string name="sent_channel_description">Optional notice after a scheduled message is sent automatically.</string>
+    <string name="sent_channel_description">Notice after a scheduled message is sent automatically (optional), or if it couldn\'t be sent.</string>
     <string name="sent_notification_title">Sent to %1$s</string>
+    <string name="send_failed_notification_title">Couldn\'t send to %1$s</string>
     <string name="sent_notification_failed">Couldn\'t send to %1$s. Check your signal and the number.</string>
     <string name="notify_on_send">Notify me when sent</string>
     <string name="notify_on_send_subtitle">Shows a notification each time this message is sent automatically.</string>

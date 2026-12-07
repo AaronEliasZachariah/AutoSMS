@@ -98,7 +98,8 @@
              Each action lives in its own filter: putting <data scheme="package"> in a
              shared filter would block BOOT_COMPLETED (it carries no data URI). The
              exact-alarm state change lets us upgrade inexact alarms to exact ones as
-             soon as the user grants "Alarms & reminders". -->
+             soon as the user grants "Alarms & reminders". Not exported: these are
+             system (or self-targeted) broadcasts, which still reach it. -->
         <receiver
             android:name=".receiver.BootReceiver"
             android:exported="false">
@@ -110,6 +111,11 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+            <!-- Alarms are absolute instants; a 9:00 schedule must move when the
+                 user changes time zone (travel). Exempt from implicit-broadcast limits. -->
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
 

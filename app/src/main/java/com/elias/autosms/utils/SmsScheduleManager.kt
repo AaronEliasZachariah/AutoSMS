@@ -123,6 +123,20 @@ class SmsScheduleManager(private val context: Context) {
         Log.d("SmsScheduleManager", "Cancelled alarm + work for schedule ID: $scheduleId")
     }
 
+    // Cancels only the pending alarm (not queued/running work) for this schedule.
+    fun cancelAlarm(scheduleId: Long) {
+        val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                scheduleId.toInt(),
+                Intent(context, AlarmReceiver::class.java),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pendingIntent != null) {
+            alarmManager.cancel(pendingIntent)
+            pendingIntent.cancel()
+        }
+    }
+
     fun canScheduleExact(): Boolean =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
 
@@ -132,131 +146,145 @@ class SmsScheduleManager(private val context: Context) {
 
     // how long from now until the next time this schedule should fire
     fun calculateInitialDelay(schedule: SmsSchedule): Long {
-        val now = Calendar.getInstance()
+        val now = System.currentTimeMillis()
+        return nextTriggerAt(schedule, now) - now
+    }
 
-        // start from the user's chosen start date + time, then step forward until we're past "now"
-        val anchor = Calendar.getInstance()
-        val paramsCal = Calendar.getInstance()
-        paramsCal.timeInMillis = schedule.startDate
+    companion object {
+        /**
+         * Next fire time (epoch millis, strictly after [nowMillis]) for [schedule], using
+         * wall-clock maths in the device's current time zone so DST and month lengths are
+         * handled by Calendar. Pure function so it can be unit-tested.
+         */
+        fun nextTriggerAt(schedule: SmsSchedule, nowMillis: Long): Long {
+            val now = Calendar.getInstance()
+            now.timeInMillis = nowMillis
 
-        anchor.set(Calendar.YEAR, paramsCal.get(Calendar.YEAR))
-        anchor.set(Calendar.MONTH, paramsCal.get(Calendar.MONTH))
-        anchor.set(Calendar.DAY_OF_MONTH, paramsCal.get(Calendar.DAY_OF_MONTH))
-        anchor.set(Calendar.HOUR_OF_DAY, schedule.hour)
-        anchor.set(Calendar.MINUTE, schedule.minute)
-        anchor.set(Calendar.SECOND, 0)
-        anchor.set(Calendar.MILLISECOND, 0)
+            // start from the user's chosen start date + time, then step forward until we're past "now"
+            val anchor = Calendar.getInstance()
+            val paramsCal = Calendar.getInstance()
+            paramsCal.timeInMillis = schedule.startDate
 
-        // need this for monthly — e.g. 31st in Feb becomes 28th
-        val originalDayOfMonth = anchor.get(Calendar.DAY_OF_MONTH)
-        // and this for yearly — the calendar date (not "every 365 days"). A Feb 29
-        // schedule fires on Feb 28 in common years and back on Feb 29 in leap years.
-        val originalMonth = anchor.get(Calendar.MONTH)
-        fun clampToOriginalYearlyDate() {
-            anchor.set(Calendar.DAY_OF_MONTH, 1)
-            anchor.set(Calendar.MONTH, originalMonth)
-            val maxDay = anchor.getActualMaximum(Calendar.DAY_OF_MONTH)
-            anchor.set(Calendar.DAY_OF_MONTH, minOf(originalDayOfMonth, maxDay))
-        }
+            anchor.set(Calendar.YEAR, paramsCal.get(Calendar.YEAR))
+            anchor.set(Calendar.MONTH, paramsCal.get(Calendar.MONTH))
+            anchor.set(Calendar.DAY_OF_MONTH, paramsCal.get(Calendar.DAY_OF_MONTH))
+            anchor.set(Calendar.HOUR_OF_DAY, schedule.hour)
+            anchor.set(Calendar.MINUTE, schedule.minute)
+            anchor.set(Calendar.SECOND, 0)
+            anchor.set(Calendar.MILLISECOND, 0)
 
-        // if the anchor is way in the past, jump forward in big steps so we don't loop forever
-        if (anchor.timeInMillis < now.timeInMillis) {
-            val diffMillis = now.timeInMillis - anchor.timeInMillis
+            // need this for monthly — e.g. 31st in Feb becomes 28th
+            val originalDayOfMonth = anchor.get(Calendar.DAY_OF_MONTH)
+            // and this for yearly — the calendar date (not "every 365 days"). A Feb 29
+            // schedule fires on Feb 28 in common years and back on Feb 29 in leap years.
+            val originalMonth = anchor.get(Calendar.MONTH)
+            fun clampToOriginalYearlyDate() {
+                anchor.set(Calendar.DAY_OF_MONTH, 1)
+                anchor.set(Calendar.MONTH, originalMonth)
+                val maxDay = anchor.getActualMaximum(Calendar.DAY_OF_MONTH)
+                anchor.set(Calendar.DAY_OF_MONTH, minOf(originalDayOfMonth, maxDay))
+            }
 
-            // under-shoot a bit so the loop below can handle DST and month-length edge cases
-            if (schedule.isRecurring) {
-                when (schedule.frequency) {
-                    SmsSchedule.FREQUENCY_HOURLY -> {
-                        val hours = diffMillis / 3600000L
-                        if (hours > 1) anchor.add(Calendar.HOUR_OF_DAY, (hours - 1).toInt())
+            // if the anchor is way in the past, jump forward in big steps so we don't loop forever
+            if (anchor.timeInMillis < now.timeInMillis) {
+                val diffMillis = now.timeInMillis - anchor.timeInMillis
+
+                // under-shoot a bit so the loop below can handle DST and month-length edge cases
+                if (schedule.isRecurring) {
+                    when (schedule.frequency) {
+                        SmsSchedule.FREQUENCY_HOURLY -> {
+                            val hours = diffMillis / 3600000L
+                            if (hours > 1) anchor.add(Calendar.HOUR_OF_DAY, (hours - 1).toInt())
+                        }
+                        SmsSchedule.FREQUENCY_DAILY -> {
+                            val days = diffMillis / 86400000L
+                            if (days > 1) anchor.add(Calendar.DAY_OF_YEAR, (days - 1).toInt())
+                        }
+                        SmsSchedule.FREQUENCY_WEEKLY -> {
+                            val weeks = diffMillis / (86400000L * 7)
+                            if (weeks > 1) anchor.add(Calendar.WEEK_OF_YEAR, (weeks - 1).toInt())
+                        }
+                        SmsSchedule.FREQUENCY_MONTHLY -> {
+                            // Must UNDER-shoot: 31-day "months" never skip past the next
+                            // occurrence (28-day steps overshot by a month after ~2 years).
+                            val approxMonths = diffMillis / (86400000L * 31)
+                            if (approxMonths > 1) {
+                                anchor.add(Calendar.MONTH, (approxMonths - 1).toInt())
+                                // then fix the day so we don't end up with invalid 31st etc
+                                val maxDay = anchor.getActualMaximum(Calendar.DAY_OF_MONTH)
+                                val targetDay =
+                                        if (originalDayOfMonth > maxDay) maxDay else originalDayOfMonth
+                                anchor.set(Calendar.DAY_OF_MONTH, targetDay)
+                            }
+                        }
+                        SmsSchedule.FREQUENCY_YEARLY -> {
+                            // 366-day steps under-shoot, so the loop below finishes the job
+                            val approxYears = diffMillis / (86400000L * 366)
+                            if (approxYears > 1) {
+                                anchor.add(Calendar.YEAR, (approxYears - 1).toInt())
+                                clampToOriginalYearlyDate()
+                            }
+                        }
+                        SmsSchedule.FREQUENCY_CUSTOM -> {
+                            val p = if (schedule.period < 1) 1 else schedule.period
+                            if (schedule.periodUnit == SmsSchedule.UNIT_HOURS) {
+                                val periodMs = p * 3600000L
+                                val cycles = diffMillis / periodMs
+                                if (cycles > 1)
+                                        anchor.add(Calendar.HOUR_OF_DAY, ((cycles - 1) * p).toInt())
+                            } else {
+                                val periodMs = p * 86400000L
+                                val cycles = diffMillis / periodMs
+                                if (cycles > 1)
+                                        anchor.add(Calendar.DAY_OF_YEAR, ((cycles - 1) * p).toInt())
+                            }
+                        }
                     }
-                    SmsSchedule.FREQUENCY_DAILY -> {
-                        val days = diffMillis / 86400000L
-                        if (days > 1) anchor.add(Calendar.DAY_OF_YEAR, (days - 1).toInt())
-                    }
-                    SmsSchedule.FREQUENCY_WEEKLY -> {
-                        val weeks = diffMillis / (86400000L * 7)
-                        if (weeks > 1) anchor.add(Calendar.WEEK_OF_YEAR, (weeks - 1).toInt())
-                    }
-                    SmsSchedule.FREQUENCY_MONTHLY -> {
-                        // months have different lengths so we approximate with 28 days
-                        val approxMonths = diffMillis / (86400000L * 28)
-                        if (approxMonths > 1) {
-                            anchor.add(Calendar.MONTH, (approxMonths - 1).toInt())
-                            // then fix the day so we don't end up with invalid 31st etc
+                }
+            }
+
+            // step forward until we're past "now" — that's our next run time
+            while (anchor.timeInMillis <= now.timeInMillis) {
+                if (schedule.isRecurring) {
+                    when (schedule.frequency) {
+                        SmsSchedule.FREQUENCY_HOURLY -> {
+                            anchor.add(Calendar.HOUR_OF_DAY, 1)
+                        }
+                        SmsSchedule.FREQUENCY_DAILY -> {
+                            anchor.add(Calendar.DAY_OF_YEAR, 1)
+                        }
+                        SmsSchedule.FREQUENCY_WEEKLY -> {
+                            anchor.add(Calendar.DAY_OF_YEAR, 7)
+                        }
+                        SmsSchedule.FREQUENCY_MONTHLY -> {
+                            anchor.add(Calendar.MONTH, 1)
+                            // clamp day so we don't end up on the 31st in February
                             val maxDay = anchor.getActualMaximum(Calendar.DAY_OF_MONTH)
                             val targetDay =
                                     if (originalDayOfMonth > maxDay) maxDay else originalDayOfMonth
                             anchor.set(Calendar.DAY_OF_MONTH, targetDay)
                         }
-                    }
-                    SmsSchedule.FREQUENCY_YEARLY -> {
-                        // 366-day steps under-shoot, so the loop below finishes the job
-                        val approxYears = diffMillis / (86400000L * 366)
-                        if (approxYears > 1) {
-                            anchor.add(Calendar.YEAR, (approxYears - 1).toInt())
+                        SmsSchedule.FREQUENCY_YEARLY -> {
+                            anchor.add(Calendar.YEAR, 1)
                             clampToOriginalYearlyDate()
                         }
-                    }
-                    SmsSchedule.FREQUENCY_CUSTOM -> {
-                        val p = if (schedule.period < 1) 1 else schedule.period
-                        if (schedule.periodUnit == SmsSchedule.UNIT_HOURS) {
-                            val periodMs = p * 3600000L
-                            val cycles = diffMillis / periodMs
-                            if (cycles > 1)
-                                    anchor.add(Calendar.HOUR_OF_DAY, ((cycles - 1) * p).toInt())
-                        } else {
-                            val periodMs = p * 86400000L
-                            val cycles = diffMillis / periodMs
-                            if (cycles > 1)
-                                    anchor.add(Calendar.DAY_OF_YEAR, ((cycles - 1) * p).toInt())
+                        SmsSchedule.FREQUENCY_CUSTOM -> {
+                            val p = if (schedule.period < 1) 1 else schedule.period
+                            if (schedule.periodUnit == SmsSchedule.UNIT_HOURS) {
+                                anchor.add(Calendar.HOUR_OF_DAY, p)
+                            } else {
+                                anchor.add(Calendar.DAY_OF_YEAR, p)
+                            }
                         }
+                        else -> anchor.add(Calendar.DAY_OF_YEAR, 1)
                     }
+                } else {
+                    // one-off: if we're past the time today, next run is tomorrow
+                    anchor.add(Calendar.DAY_OF_YEAR, 1)
                 }
             }
-        }
 
-        // step forward until we're past "now" — that's our next run time
-        while (anchor.timeInMillis <= now.timeInMillis) {
-            if (schedule.isRecurring) {
-                when (schedule.frequency) {
-                    SmsSchedule.FREQUENCY_HOURLY -> {
-                        anchor.add(Calendar.HOUR_OF_DAY, 1)
-                    }
-                    SmsSchedule.FREQUENCY_DAILY -> {
-                        anchor.add(Calendar.DAY_OF_YEAR, 1)
-                    }
-                    SmsSchedule.FREQUENCY_WEEKLY -> {
-                        anchor.add(Calendar.DAY_OF_YEAR, 7)
-                    }
-                    SmsSchedule.FREQUENCY_MONTHLY -> {
-                        anchor.add(Calendar.MONTH, 1)
-                        // clamp day so we don't end up on the 31st in February
-                        val maxDay = anchor.getActualMaximum(Calendar.DAY_OF_MONTH)
-                        val targetDay =
-                                if (originalDayOfMonth > maxDay) maxDay else originalDayOfMonth
-                        anchor.set(Calendar.DAY_OF_MONTH, targetDay)
-                    }
-                    SmsSchedule.FREQUENCY_YEARLY -> {
-                        anchor.add(Calendar.YEAR, 1)
-                        clampToOriginalYearlyDate()
-                    }
-                    SmsSchedule.FREQUENCY_CUSTOM -> {
-                        val p = if (schedule.period < 1) 1 else schedule.period
-                        if (schedule.periodUnit == SmsSchedule.UNIT_HOURS) {
-                            anchor.add(Calendar.HOUR_OF_DAY, p)
-                        } else {
-                            anchor.add(Calendar.DAY_OF_YEAR, p)
-                        }
-                    }
-                    else -> anchor.add(Calendar.DAY_OF_YEAR, 1)
-                }
-            } else {
-                // one-off: if we're past the time today, next run is tomorrow
-                anchor.add(Calendar.DAY_OF_YEAR, 1)
-            }
+            return anchor.timeInMillis
         }
-
-        return anchor.timeInMillis - now.timeInMillis
     }
 }

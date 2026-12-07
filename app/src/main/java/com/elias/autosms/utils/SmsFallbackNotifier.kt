@@ -63,13 +63,20 @@ object SmsFallbackNotifier {
      * Posts one "tap to send" notification per recipient, so each person still gets
      * an individual message. @return true if at least one notification was posted.
      */
-    fun notifyDue(context: Context, schedule: SmsSchedule): Boolean {
+    fun notifyDue(
+            context: Context,
+            schedule: SmsSchedule,
+            recipients: List<Recipient> = schedule.recipients()
+    ): Boolean {
         if (!canPostNotifications(context)) {
             Log.w(TAG, "Notifications not allowed; can't show tap-to-send for ${schedule.id}")
             return false
         }
         var posted = false
-        schedule.recipients().forEachIndexed { index, r ->
+        val all = schedule.recipients()
+        recipients.forEach { r ->
+            // Index in the full list, so ids/request codes stay stable across partial runs.
+            val index = all.indexOf(r).let { if (it < 0) all.size else it }
             val compose = buildComposeIntent(r.number, schedule.message)
             // Direct activity PendingIntent (no trampoline) — required on Android 12+.
             val contentIntent = PendingIntent.getActivity(
@@ -97,9 +104,11 @@ object SmsFallbackNotifier {
     /** Optional confirmation after an automated send (per-schedule "Notify me when sent"). */
     fun notifySent(context: Context, schedule: SmsSchedule, sent: List<Recipient>, failed: List<Recipient>) {
         if (!canPostNotifications(context)) return
-        val names = sent.joinToString(", ") { it.name }
+        val failedNames = failed.joinToString(", ") { it.name }
+        val title = if (sent.isEmpty()) context.getString(R.string.send_failed_notification_title, failedNames)
+                    else context.getString(R.string.sent_notification_title, sent.joinToString(", ") { it.name })
         val text = if (failed.isEmpty()) schedule.message
-                   else context.getString(R.string.sent_notification_failed, failed.joinToString(", ") { it.name })
+                   else context.getString(R.string.sent_notification_failed, failedNames)
         val open = PendingIntent.getActivity(
                 context,
                 0,
@@ -108,7 +117,7 @@ object SmsFallbackNotifier {
         )
         val notification = NotificationCompat.Builder(context, SENT_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_send)
-                .setContentTitle(context.getString(R.string.sent_notification_title, names))
+                .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setPriority(NotificationCompat.PRIORITY_LOW)
