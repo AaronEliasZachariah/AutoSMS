@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <!-- See backup_rules.xml — DB contains SMS bodies, AI prompts, and
-             user context documents. Excluded from both cloud backups and
+        <!-- See backup_rules.xml — DB contains scheduled SMS bodies and
+             recipient numbers. Excluded from both cloud backups and
              device-to-device transfers to protect user privacy. -->
         <exclude domain="database" path="sms_schedule_database" />
         <exclude domain="database" path="sms_schedule_database-shm" />

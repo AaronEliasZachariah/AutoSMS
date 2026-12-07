@@ -1,6 +1,9 @@
 package com.elias.autosms.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
@@ -8,20 +11,26 @@ import android.provider.ContactsContract
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.core.os.BundleCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import com.elias.autosms.R
+import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.databinding.ActivityAddEditScheduleBinding
 import com.elias.autosms.viewmodel.AddEditScheduleViewModel
 import com.elias.autosms.viewmodel.AddEditScheduleViewModelFactory
 import com.elias.autosms.viewmodel.SaveResult
+import com.google.android.material.chip.Chip
 import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
@@ -34,7 +43,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private lateinit var viewModel: AddEditScheduleViewModel
 
     // contact name and number. null if not selected
-    private var selectedContact: Pair<String, String>? = null
+    // Everyone this schedule sends to; each gets an individual SMS.
+    private val recipients = mutableListOf<Recipient>()
 
     // time selection - default to 9:00 am
     private var selectedHour = 9
@@ -44,7 +54,6 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private var isEditMode = false
 
     private var scheduleId: Long = 0
-    private var isContactMode = true
     private var originalCreatedAt: Long = System.currentTimeMillis()
     private var selectedDateMillis: Long = MaterialDatePicker.todayInUtcMilliseconds()
 
@@ -57,12 +66,17 @@ class AddEditScheduleActivity : AppCompatActivity() {
             }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         binding = ActivityAddEditScheduleBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val systemBars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or
+                            WindowInsetsCompat.Type.displayCutout() or
+                            WindowInsetsCompat.Type.ime()
+            )
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
             insets
         }
@@ -78,7 +92,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
     }
 
     private fun cleanupResources() {
-        selectedContact = null
+        recipients.clear()
     }
 
     private fun setupViewModel() {
@@ -126,12 +140,10 @@ class AddEditScheduleActivity : AppCompatActivity() {
             if (isChecked) {
                 when (checkedId) {
                     R.id.buttonContactMode -> {
-                        isContactMode = true
                         binding.layoutContactMode.visibility = View.VISIBLE
                         binding.layoutPhoneMode.visibility = View.GONE
                     }
                     R.id.buttonPhoneMode -> {
-                        isContactMode = false
                         binding.layoutContactMode.visibility = View.GONE
                         binding.layoutPhoneMode.visibility = View.VISIBLE
                     }
@@ -143,6 +155,17 @@ class AddEditScheduleActivity : AppCompatActivity() {
         binding.layoutCustomMessage.visibility = View.VISIBLE
 
         binding.buttonSelectContact.setOnClickListener { openContactPicker() }
+        binding.inputLayoutPhoneNumber.setEndIconOnClickListener { addTypedNumbers(showErrors = true) }
+        binding.editTextPhoneNumber.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                addTypedNumbers(showErrors = true)
+                true
+            } else false
+        }
+        binding.switchNotifyOnSend.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked) requestNotificationPermissionIfNeeded()
+        }
+        renderRecipients()
         binding.buttonSelectTime.setOnClickListener { showTimePicker() }
         binding.buttonSelectDate.setOnClickListener { showDatePicker() }
         binding.buttonSave.setOnClickListener { saveSchedule() }
@@ -267,21 +290,9 @@ class AddEditScheduleActivity : AppCompatActivity() {
             selectedDateMillis = schedule.startDate // Load saved start date
             title = getString(R.string.title_edit_schedule)
 
-            selectedContact = Pair(schedule.contactName, schedule.phoneNumber)
-
-            // check if name looks like a phone number (manual entry vs contact pick)
-            val isPhoneNumber = schedule.contactName.matches(Regex("^[0-9+\\-\\(\\)\\s]+$"))
-
-            if (isPhoneNumber) {
-                binding.toggleGroupContactType.check(R.id.buttonPhoneMode)
-                binding.editTextPhoneNumber.setText(schedule.phoneNumber)
-                binding.textPhoneNumberDisplay.text =
-                        getString(R.string.phone_display_format, schedule.phoneNumber)
-                binding.textPhoneNumberDisplay.visibility = View.VISIBLE
-            } else {
-                binding.textSelectedContact.text =
-                        "${schedule.contactName} (${schedule.phoneNumber})"
-            }
+            if (recipients.isEmpty()) recipients.addAll(schedule.recipients())
+            renderRecipients()
+            binding.switchNotifyOnSend.isChecked = schedule.notifyOnSend
 
             binding.editTextMessage.setText(schedule.message)
             selectedHour = schedule.hour
@@ -317,14 +328,24 @@ class AddEditScheduleActivity : AppCompatActivity() {
     }
 
     private fun openContactPicker() {
+        // ACTION_PICK on Phone.CONTENT_URI: the system contacts app returns one row and
+        // grants us temporary read access to it, so no READ_CONTACTS permission is needed.
         val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
-        contactPickerLauncher.launch(intent)
+        try {
+            contactPickerLauncher.launch(intent)
+        } catch (e: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, getString(R.string.error_contact_details), Toast.LENGTH_SHORT).show()
+        }
     }
 
     // using query()?.use { } so the cursor is closed once when the block exits; we used to close it again in finally, which could double-close.
     private fun handleContactSelection(uri: Uri) {
         try {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val projection = arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val nameIndex =
                             cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
@@ -335,9 +356,9 @@ class AddEditScheduleActivity : AppCompatActivity() {
                         val contactName = cursor.getString(nameIndex)
                         val phoneNumber = cursor.getString(numberIndex)
 
-                        selectedContact = Pair(contactName, phoneNumber)
-
-                        binding.textSelectedContact.text = "$contactName ($phoneNumber)"
+                        if (!phoneNumber.isNullOrBlank()) {
+                            addRecipient(Recipient(contactName ?: phoneNumber, phoneNumber))
+                        }
                     } else {
                         Toast.makeText(
                                         this,
@@ -483,46 +504,14 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private fun saveSchedule() {
         val message = binding.editTextMessage.text.toString().trim()
 
-        var contactName: String
-        var phoneNumber: String
+        // Pick up anything typed but not yet added with the + button.
+        if (!addTypedNumbers(showErrors = true)) return
 
-        if (isContactMode) {
-            val contact = selectedContact
-
-            if (contact == null) {
-                Toast.makeText(this, getString(R.string.please_select_contact), Toast.LENGTH_SHORT)
-                        .show()
-                return
-            }
-
-            contactName = contact.first
-            phoneNumber = contact.second
-        } else {
-            phoneNumber = binding.editTextPhoneNumber.text.toString().trim()
-
-            if (phoneNumber.isEmpty()) {
-                Toast.makeText(
-                                this,
-                                getString(R.string.please_enter_phone_number),
-                                Toast.LENGTH_SHORT
-                        )
-                        .show()
-                return
-            }
-
-            if (!isValidPhoneNumber(phoneNumber)) {
-                Toast.makeText(
-                                this,
-                                getString(R.string.please_enter_valid_phone_number),
-                                Toast.LENGTH_SHORT
-                        )
-                        .show()
-                return
-            }
-
-            // for manual entries, use phone number as contact name
-            contactName = phoneNumber
+        if (recipients.isEmpty()) {
+            Toast.makeText(this, getString(R.string.please_select_contact), Toast.LENGTH_SHORT).show()
+            return
         }
+        val (contactName, phoneNumber) = SmsSchedule.packRecipients(recipients)
 
         if (message.isEmpty()) {
             Toast.makeText(this, getString(R.string.please_enter_message), Toast.LENGTH_SHORT).show()
@@ -560,7 +549,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
                         sendIfMissed = binding.switchSendIfMissed.isChecked,
                         missedCutoffMinutes = cutoffLabelToMinutes(
                                 binding.autoCompleteMissedCutoff.text.toString()
-                        )
+                        ),
+                        notifyOnSend = binding.switchNotifyOnSend.isChecked
                 )
 
         // don't toast or finish here — wait for saveResult; we only finish when the ViewModel reports success.
@@ -598,11 +588,99 @@ class AddEditScheduleActivity : AppCompatActivity() {
         }
     }
 
+    // ---- recipients ----
+
+    private fun addRecipient(r: Recipient): Boolean {
+        val digits = r.number.filter { it.isDigit() }
+        if (recipients.any { it.number.filter { c -> c.isDigit() } == digits }) {
+            Toast.makeText(this, getString(R.string.recipient_already_added), Toast.LENGTH_SHORT).show()
+            return false
+        }
+        recipients += r
+        renderRecipients()
+        return true
+    }
+
+    /**
+     * Adds every number typed in the phone field (comma / semicolon / newline separated).
+     * @return false if something typed was invalid (field is left as-is for correction).
+     */
+    private fun addTypedNumbers(showErrors: Boolean): Boolean {
+        val raw = binding.editTextPhoneNumber.text?.toString().orEmpty()
+        val numbers = raw.split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        if (numbers.isEmpty()) return true
+        val invalid = numbers.firstOrNull { !isValidPhoneNumber(it) }
+        if (invalid != null) {
+            if (showErrors) {
+                Toast.makeText(this, getString(R.string.please_enter_valid_phone_number), Toast.LENGTH_SHORT).show()
+            }
+            return false
+        }
+        numbers.forEach { n ->
+            val digits = n.filter { it.isDigit() }
+            if (recipients.none { it.number.filter { c -> c.isDigit() } == digits }) recipients += Recipient(n, n)
+        }
+        binding.editTextPhoneNumber.setText("")
+        renderRecipients()
+        return true
+    }
+
+    private fun renderRecipients() {
+        val group = binding.chipGroupRecipients
+        group.removeAllViews()
+        recipients.forEach { r ->
+            val chip = Chip(this).apply {
+                text = if (r.name == r.number) r.number else "${r.name} (${r.number})"
+                isCloseIconVisible = true
+                closeIconContentDescription = getString(R.string.remove_recipient, r.name)
+                setOnCloseIconClickListener {
+                    recipients.remove(r)
+                    renderRecipients()
+                }
+            }
+            group.addView(chip)
+        }
+        group.visibility = if (recipients.isEmpty()) View.GONE else View.VISIBLE
+        binding.textSelectedContact.visibility = if (recipients.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putParcelableArrayList(STATE_RECIPIENTS, ArrayList(recipients))
+    }
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+        val saved = BundleCompat.getParcelableArrayList(savedInstanceState, STATE_RECIPIENTS, Recipient::class.java)
+        if (saved != null) {
+            recipients.clear()
+            recipients.addAll(saved)
+            renderRecipients()
+        }
+    }
+
+    private val notificationPermissionLauncher =
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    // "Notify me when sent" needs POST_NOTIFICATIONS on Android 13+; ask in context.
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     private fun isValidPhoneNumber(phoneNumber: String): Boolean {
         val digitsOnly = phoneNumber.replace(Regex("[^0-9]"), "")
 
         // ensure at least 3 digits
         return digitsOnly.length >= 3
+    }
+
+    companion object {
+        private const val STATE_RECIPIENTS = "recipients"
     }
 
     override fun onSupportNavigateUp(): Boolean {

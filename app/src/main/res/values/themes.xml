@@ -47,26 +47,6 @@
     <style name="Theme.AutoSMS.AppBarOverlay" parent="ThemeOverlay.Material3.ActionBar" />
     <style name="Theme.AutoSMS.PopupOverlay" parent="ThemeOverlay.Material3" />
 
-    <!-- Reusable building blocks for the AI screens. Centralised so visual
-         tweaks (corner radius, spacing) propagate everywhere. -->
-    <style name="AutoSMS.SectionHeader" parent="">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:textAppearance">?attr/textAppearanceLabelLarge</item>
-        <item name="android:textColor">?attr/colorPrimary</item>
-        <item name="android:textAllCaps">true</item>
-        <item name="android:letterSpacing">0.08</item>
-        <item name="android:layout_marginBottom">8dp</item>
-    </style>
-
-    <style name="AutoSMS.OutlinedCard" parent="Widget.Material3.CardView.Outlined">
-        <item name="cardCornerRadius">16dp</item>
-        <item name="cardElevation">0dp</item>
-        <item name="cardBackgroundColor">?attr/colorSurface</item>
-        <item name="strokeColor">?attr/colorOutline</item>
-        <item name="strokeWidth">1dp</item>
-    </style>
-
     <style name="Theme.App.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">?attr/colorPrimaryContainer</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_autosms_round</item>

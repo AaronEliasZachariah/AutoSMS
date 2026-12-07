@@ -125,7 +125,12 @@ class SmsScheduleRepository(private val context: Context) {
             Log.d("SmsScheduleRepository",
                     "Disabled missed one-off schedule ${schedule.id}")
         }
-        // One-off + caught up: don't reschedule — SmsWorker will disable after sending
+        // One-off + caught up: don't reschedule — SmsWorker will disable after sending.
+        // Also drop any still-pending (late, inexact) alarm for it, so it can't fire
+        // and REPLACE the catch-up job mid-send (which could double-send).
+        if (!schedule.isRecurring && shouldCatchUp) {
+            smsScheduleManager.cancelAlarm(schedule.id)
+        }
     }
 
     private fun enqueueCatchUpWorker(schedule: SmsSchedule) {

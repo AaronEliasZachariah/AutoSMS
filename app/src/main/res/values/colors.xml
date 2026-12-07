@@ -34,7 +34,6 @@
     <color name="md_on_surface_variant">#46464F</color>
     <color name="md_outline">#777680</color>
 
-    <!-- Premium accent — for the "AI Auto Replies" card and entitlement banners. -->
-    <color name="premium_accent">#7C5CFF</color>
-    <color name="premium_accent_container">#EDE7FF</color>
+    <!-- Adaptive launcher icon background (matches the artwork's navy edge). -->
+    <color name="ic_launcher_background">#0F1B31</color>
 </resources>
