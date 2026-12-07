@@ -16,6 +16,12 @@ internal object MigrationSql {
     val ADD_NOTIFY_ON_SEND = listOf(
             "ALTER TABLE sms_schedules ADD COLUMN notifyOnSend INTEGER NOT NULL DEFAULT 0"
     )
+    val V11_TO_V12 = listOf(
+            "ALTER TABLE sms_schedules ADD COLUMN groupId INTEGER",
+            "CREATE TABLE IF NOT EXISTS `contact_groups` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `colour` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS `group_members` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `groupId` INTEGER NOT NULL, `name` TEXT NOT NULL, `number` TEXT NOT NULL, FOREIGN KEY(`groupId`) REFERENCES `contact_groups`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            "CREATE INDEX IF NOT EXISTS `index_group_members_groupId` ON `group_members` (`groupId`)"
+    )
     val DROP_AI_TABLES = listOf(
             "DROP TABLE IF EXISTS auto_reply_rules",
             "DROP TABLE IF EXISTS auto_reply_history",
@@ -29,12 +35,14 @@ internal object MigrationSql {
  * v9/v10 = unreleased AI auto-reply builds (extra tables; code lives on branch feature/ai-auto-reply).
  * v11 = 1.8: sms_schedules only again (+ notifyOnSend column). Any AI tables from internal
  *       test builds are dropped. Multiple recipients reuse the existing columns (no change).
- * If the AI feature is merged back later, bump to v12 and recreate its tables in a 11->12 migration.
+ * v12 = 1.9: contact groups (contact_groups, group_members) + sms_schedules.groupId.
+ * If the AI feature is merged back later, bump past v12 and recreate its tables in a new migration.
  */
-@Database(entities = [SmsSchedule::class], version = 11, exportSchema = true)
+@Database(entities = [SmsSchedule::class, ContactGroup::class, GroupMember::class], version = 12, exportSchema = true)
 abstract class SmsScheduleDatabase : RoomDatabase() {
 
     abstract fun smsScheduleDao(): SmsScheduleDao
+    abstract fun groupDao(): GroupDao
 
     companion object {
         @Volatile private var INSTANCE: SmsScheduleDatabase? = null
@@ -61,8 +69,13 @@ abstract class SmsScheduleDatabase : RoomDatabase() {
                     db.run(MigrationSql.DROP_AI_TABLES + MigrationSql.ADD_NOTIFY_ON_SEND)
         }
 
+        // 1.8 (v11) -> 1.9 (v12): additive only, every schedule is kept as-is.
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.run(MigrationSql.V11_TO_V12)
+        }
+
         internal val ALL_MIGRATIONS: Array<Migration> =
-                arrayOf(MIGRATION_7_8, MIGRATION_8_11, MIGRATION_9_11, MIGRATION_10_11)
+                arrayOf(MIGRATION_7_8, MIGRATION_8_11, MIGRATION_9_11, MIGRATION_10_11, MIGRATION_11_12)
 
         fun getDatabase(context: Context): SmsScheduleDatabase {
             return INSTANCE

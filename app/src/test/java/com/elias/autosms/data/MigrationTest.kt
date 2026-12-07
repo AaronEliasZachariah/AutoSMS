@@ -10,9 +10,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Upgrades every schema that ever shipped (v7: 1.0–1.4, v8: 1.5/1.6/1.7) plus the internal
- * AI builds (v9/v10) to v11 with the app's real migration SQL, then checks the result
- * against Room's exported v11 schema (the same columns/types/nullability/PK that Room
+ * Upgrades every schema that ever shipped (v7: 1.0–1.4, v8: 1.5/1.6/1.7, v11: 1.8) plus the
+ * internal AI builds (v9/v10) to v12 (1.9, contact groups) with the app's real migration SQL, then checks the result
+ * against Room's exported v12 schema (the same columns/types/nullability/PK that Room
  * validates on open) and that every existing schedule survives.
  *
  * Runs on the JVM with sqlite-jdbc; the old CREATE statements are Room's own v11
@@ -21,16 +21,22 @@ import org.junit.Test
  */
 class MigrationTest {
 
-    private val schema = JSONObject(
-            File("schemas/com.elias.autosms.data.SmsScheduleDatabase/11.json").readText()
+    private fun schemaOf(version: Int) = JSONObject(
+            File("schemas/com.elias.autosms.data.SmsScheduleDatabase/$version.json").readText()
     ).getJSONObject("database")
-    private val entity = (0 until schema.getJSONArray("entities").length())
-            .map { schema.getJSONArray("entities").getJSONObject(it) }
-            .single { it.getString("tableName") == "sms_schedules" }
+
+    private fun entityOf(schema: JSONObject, table: String) =
+            (0 until schema.getJSONArray("entities").length())
+                    .map { schema.getJSONArray("entities").getJSONObject(it) }
+                    .single { it.getString("tableName") == table }
+
+    // v11 is the base the pre-1.9 CREATE statements are derived from; v12 is the target.
+    private val entity = entityOf(schemaOf(11), "sms_schedules")
+    private val entityV12 = entityOf(schemaOf(12), "sms_schedules")
 
     private data class Col(val name: String, val affinity: String, val notNull: Boolean, val pk: Int)
 
-    private fun expectedColumns(): Set<Col> {
+    private fun expectedColumns(entity: JSONObject = entityV12): Set<Col> {
         val pkCols = entity.getJSONObject("primaryKey").getJSONArray("columnNames")
         val fields = entity.getJSONArray("fields")
         return (0 until fields.length()).map { i ->
@@ -76,6 +82,7 @@ class MigrationTest {
                 7 to 8 -> MigrationSql.V7_TO_V8
                 8 to 11 -> MigrationSql.ADD_NOTIFY_ON_SEND
                 9 to 11, 10 to 11 -> MigrationSql.DROP_AI_TABLES + MigrationSql.ADD_NOTIFY_ON_SEND
+                11 to 12 -> MigrationSql.V11_TO_V12
                 else -> throw AssertionError("Test doesn't know migration ${m.startVersion}->${m.endVersion}")
             }
             v = m.endVersion
@@ -83,9 +90,9 @@ class MigrationTest {
         return sql
     }
 
-    private fun Connection.actualColumns(): Set<Col> =
+    private fun Connection.actualColumns(table: String = "sms_schedules"): Set<Col> =
             createStatement().use { st ->
-                st.executeQuery("PRAGMA table_info(`sms_schedules`)").use { rs ->
+                st.executeQuery("PRAGMA table_info(`$table`)").use { rs ->
                     val out = mutableSetOf<Col>()
                     while (rs.next()) {
                         out += Col(rs.getString("name"), rs.getString("type").uppercase(), rs.getInt("notnull") == 1, rs.getInt("pk"))
@@ -114,12 +121,19 @@ class MigrationTest {
                 7 -> c.exec(v7Create)
                 8 -> c.exec(v8Create)
                 9, 10 -> { c.exec(v8Create); aiTables.forEach { c.exec(it) } }
+                11 -> c.exec(entity.getString("createSql").replace("\${TABLE_NAME}", "sms_schedules"))
             }
             insertLegacyRows(c, hasMissedCols = from >= 8)
 
-            migrationSqlPath(from, 11).forEach { c.exec(it) }
+            migrationSqlPath(from, 12).forEach { c.exec(it) }
 
-            assertEquals("v$from -> v11 schema mismatch", expectedColumns(), c.actualColumns())
+            assertEquals("v$from -> v12 schema mismatch", expectedColumns(), c.actualColumns())
+            assertGroupTablesMatchSchema(c)
+            c.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM sms_schedules WHERE groupId IS NOT NULL").use {
+                    it.next(); assertEquals("existing schedules must not gain a group", 0, it.getInt(1))
+                }
+            }
             listOf("auto_reply_rules", "auto_reply_history", "context_documents").forEach {
                 assertFalse("$it should be dropped (from v$from)", c.tableExists(it))
             }
@@ -149,10 +163,76 @@ class MigrationTest {
         }
     }
 
-    @Test fun v7_1_0to1_4_upgradesTo11() = upgradeAndVerify(7)
-    @Test fun v8_1_6and1_7_upgradesTo11() = upgradeAndVerify(8)
-    @Test fun v9_internalAi_upgradesTo11() = upgradeAndVerify(9)
-    @Test fun v10_internalAi_upgradesTo11() = upgradeAndVerify(10)
+    /** contact_groups / group_members / index must match Room's exported v12 schema. */
+    private fun assertGroupTablesMatchSchema(c: Connection) {
+        val schema12 = schemaOf(12)
+        for (table in listOf("contact_groups", "group_members")) {
+            assertEquals("$table columns", expectedColumns(entityOf(schema12, table)), c.actualColumns(table))
+        }
+        val members = entityOf(schema12, "group_members")
+        val fk = members.getJSONArray("foreignKeys").getJSONObject(0)
+        assertEquals("CASCADE", fk.getString("onDelete"))
+        c.createStatement().use { st ->
+            st.executeQuery("PRAGMA foreign_key_list(`group_members`)").use { rs ->
+                assertTrue(rs.next())
+                assertEquals("contact_groups", rs.getString("table"))
+                assertEquals("groupId", rs.getString("from"))
+                assertEquals("CASCADE", rs.getString("on_delete"))
+            }
+            st.executeQuery("SELECT name FROM sqlite_master WHERE type='index' AND name='index_group_members_groupId'")
+                    .use { assertTrue("groupId index missing", it.next()) }
+        }
+    }
+
+    @Test fun v7_1_0to1_4_upgradesTo12() = upgradeAndVerify(7)
+    @Test fun v8_1_6and1_7_upgradesTo12() = upgradeAndVerify(8)
+    @Test fun v9_internalAi_upgradesTo12() = upgradeAndVerify(9)
+    @Test fun v10_internalAi_upgradesTo12() = upgradeAndVerify(10)
+
+    /** The real 1.8 -> 1.9 path: every schedule (incl. multi-recipient and notifyOnSend) survives. */
+    @Test fun v11_1_8_upgradesTo12_keepingRows() {
+        open().use { c ->
+            c.exec(entity.getString("createSql").replace("\${TABLE_NAME}", "sms_schedules"))
+            c.exec("INSERT INTO sms_schedules (id, contactName, phoneNumber, message, hour, minute, frequency, period, periodUnit, isEnabled, isRecurring, startDate, createdAt, sendIfMissed, missedCutoffMinutes, notifyOnSend) " +
+                    "VALUES (1, 'Mum', '+61400000001', 'Happy birthday!', 9, 0, 'Yearly', 1, 'Days', 1, 1, 1700000000000, 1700000000000, 0, 30, 1)")
+            c.exec("INSERT INTO sms_schedules (id, contactName, phoneNumber, message, hour, minute, frequency, period, periodUnit, isEnabled, isRecurring, startDate, createdAt, sendIfMissed, missedCutoffMinutes, notifyOnSend) " +
+                    "VALUES (2, 'Ann;Bob', '0400 000 003;0400 000 004', 'Team news', 17, 45, 'Weekly', 1, 'Days', 1, 1, 1710000000000, 1710000000000, 1, 120, 0)")
+
+            migrationSqlPath(11, 12).forEach { c.exec(it) }
+
+            assertEquals(expectedColumns(), c.actualColumns())
+            assertGroupTablesMatchSchema(c)
+            c.createStatement().use { st ->
+                st.executeQuery("SELECT * FROM sms_schedules ORDER BY id").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("Mum", rs.getString("contactName"))
+                    assertEquals("Yearly", rs.getString("frequency"))
+                    assertEquals(1, rs.getInt("notifyOnSend"))
+                    assertEquals(0, rs.getInt("sendIfMissed"))
+                    assertEquals(30, rs.getInt("missedCutoffMinutes"))
+                    rs.getLong("groupId"); assertTrue(rs.wasNull())
+                    assertTrue(rs.next())
+                    assertEquals("Ann;Bob", rs.getString("contactName"))
+                    assertEquals("0400 000 003;0400 000 004", rs.getString("phoneNumber"))
+                    assertEquals(17, rs.getInt("hour"))
+                    rs.getLong("groupId"); assertTrue(rs.wasNull())
+                    assertFalse(rs.next())
+                }
+            }
+
+            // New tables are usable: a schedule can point at a group, deleting the group
+            // cascades to its members and leaves the schedule alone.
+            c.exec("PRAGMA foreign_keys = ON")
+            c.exec("INSERT INTO contact_groups (id, name, colour, createdAt) VALUES (1, 'Staff', -14575885, 1720000000000)")
+            c.exec("INSERT INTO group_members (groupId, name, number) VALUES (1, 'Ann Lee', '0400 000 003'), (1, '', '0400 000 004')")
+            c.exec("UPDATE sms_schedules SET groupId = 1 WHERE id = 2")
+            c.exec("DELETE FROM contact_groups WHERE id = 1")
+            c.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM group_members").use { it.next(); assertEquals(0, it.getInt(1)) }
+                st.executeQuery("SELECT COUNT(*) FROM sms_schedules").use { it.next(); assertEquals(2, it.getInt(1)) }
+            }
+        }
+    }
 
     @Test fun legacySingleRecipientRowsReadUnchanged() {
         val s = SmsSchedule(contactName = "Mum", phoneNumber = "+61400000001", message = "hi", hour = 9, minute = 0)
