@@ -83,6 +83,16 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".ui.GroupsActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.MainActivity" />
+
+        <activity
+            android:name=".ui.GroupDetailActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.GroupsActivity" />
+
         <!-- Prominent disclosure shown before the SEND_SMS runtime prompt. -->
         <activity
             android:name=".ui.PermissionDisclosureActivity"

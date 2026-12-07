@@ -142,10 +142,71 @@
     <!-- Generic actions used across new screens -->
     <string name="action_edit">Edit</string>
     <string name="action_delete">Delete</string>
+    <string name="action_remove">Remove</string>
 
     <!-- Groups: skipped sends -->
     <string name="group_skipped_empty_title">Not sent: %1$s has no members</string>
     <string name="group_skipped_empty_text">Add people to the group in AutoSMS so the next message goes out.</string>
     <string name="group_skipped_deleted_title">Not sent: group \'%1$s\' was deleted</string>
     <string name="group_skipped_deleted_text">Edit this schedule and choose another group, or delete the schedule.</string>
+
+    <!-- Groups screen -->
+    <string name="groups_title">Groups</string>
+    <string name="groups_menu">Groups</string>
+    <string name="groups_empty_title">No groups yet</string>
+    <string name="groups_empty_subtitle">Create a group such as \'Staff\' or \'Customers\' to text everyone in it at once. Each person still gets their own message.</string>
+    <string name="groups_fab_add">New group</string>
+    <string name="group_new">New group</string>
+    <string name="group_rename">Rename group</string>
+    <string name="group_name_hint">Group name</string>
+    <string name="group_name_required">Enter a group name</string>
+    <string name="group_colour_label">Colour</string>
+    <string name="group_save">Save</string>
+    <string name="group_rename_button">Rename</string>
+    <string name="group_member_count">%1$d people</string>
+    <string name="group_member_count_one">1 person</string>
+    <string name="group_member_count_none">No people yet</string>
+    <string name="group_delete_title">Delete group</string>
+    <string name="group_delete_confirm">Delete \'%1$s\' and its list of people?</string>
+    <string name="group_delete_confirm_schedules">Delete \'%1$s\' and its list of people?\n\n%2$d schedule(s) use this group. They will stay, but will not send anything (you\'ll get a notification) until you edit them to use another group.</string>
+    <string name="group_deleted">Group deleted</string>
+    <string name="group_deleted_label">Group deleted</string>
+    <string name="group_error">Could not save the group. Please try again.</string>
+    <string name="group_members_title">People in this group</string>
+    <string name="group_members_empty">No one in this group yet. Add people below.</string>
+    <string name="group_add_from_contacts">Add from contacts</string>
+    <string name="group_add_by_number">Add by number</string>
+    <string name="group_add_number_title">Add a person</string>
+    <string name="group_member_name_hint">Name (optional)</string>
+    <string name="group_member_number_hint">Phone number</string>
+    <string name="group_member_add">Add</string>
+    <string name="group_member_removed">Removed %1$s</string>
+    <string name="group_large_warning">This group has more than %1$d people. Your carrier may charge for each message and may limit how many you can send.</string>
+
+    <!-- Add/Edit: send to -->
+    <string name="send_to_label">Send to</string>
+    <string name="send_to_people">People</string>
+    <string name="send_to_group">Group</string>
+    <string name="group_pick_hint">Saved group</string>
+    <string name="group_pick_none">Choose a group</string>
+    <string name="group_pick_required">Please choose a group</string>
+    <string name="group_info_members">%1$d people. Each gets their own text, and the list is checked when the message sends.</string>
+    <string name="group_info_one">1 person. They get their own text, and the list is checked when the message sends.</string>
+    <string name="group_info_empty">No people in this group yet. Nothing will be sent until you add some.</string>
+    <string name="group_info_missing">The saved group no longer exists. Choose another group.</string>
+    <string name="group_info_no_groups">You have no groups yet.</string>
+    <string name="group_manage">Manage groups</string>
+
+    <!-- Merge tag -->
+    <string name="merge_tag_helper">Tip: type {name} to insert each person\'s first name.</string>
+    <string name="merge_preview">Preview for %1$s: %2$s</string>
+    <string name="merge_preview_person">first person</string>
+
+    <!-- Many recipients warning -->
+    <string name="many_recipients_title">Sending to %1$d people</string>
+    <string name="many_recipients_message">Your carrier may charge for each text, and may limit or block how many you send in a short time. AutoSMS pauses about a second between messages. Continue?</string>
+    <string name="many_recipients_continue">Save anyway</string>
+
+    <!-- Schedule list -->
+    <string name="schedule_group_people">%1$d people</string>
 </resources>
