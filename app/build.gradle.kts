@@ -116,4 +116,6 @@ dependencies {
     androidTestImplementation("androidx.test:rules:1.7.0")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     androidTestImplementation("androidx.room:room-testing:2.7.2")
+    // TestListenableWorkerBuilder: runs the real SmsWorker on the device
+    androidTestImplementation("androidx.work:work-testing:2.10.5")
 }
