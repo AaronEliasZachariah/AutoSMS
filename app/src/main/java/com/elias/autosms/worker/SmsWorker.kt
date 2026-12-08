@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.telephony.SmsManager
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.work.CoroutineWorker
@@ -40,6 +41,31 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         private const val SENT_CALLBACK_TIMEOUT_MS = 60_000L
         private const val PROGRESS_PREFS = "sms_send_progress"
         private const val ACTION_SENT_PREFIX = "com.elias.autosms.SMS_SENT."
+
+        /**
+         * Test-only observer, called just before each hand-off to SmsManager with the exact
+         * number, text and part count, and the SENT broadcast action the radio will answer
+         * on. Never set in production (null): it observes the real send, it doesn't replace it.
+         */
+        @VisibleForTesting
+        @Volatile
+        var onHandingToRadio: ((number: String, text: String, parts: Int, sentAction: String) -> Unit)? = null
+
+        /**
+         * Test-only replacement for SmsManager, for devices whose radio can't send (emulators
+         * with no READY SIM). Null in production: the real SmsManager is used, unchanged.
+         */
+        @VisibleForTesting
+        @Volatile
+        internal var radio: SmsRadio? = null
+    }
+
+    /** The radio hand-off, as seen by [radio] fakes in tests. */
+    @VisibleForTesting
+    internal interface SmsRadio {
+        fun divideMessage(text: String): ArrayList<String>
+        /** Must eventually fire each of [sentIntents] with the radio's result, like SmsManager. */
+        fun send(number: String, parts: ArrayList<String>, sentIntents: ArrayList<PendingIntent>)
     }
 
     private val progressPrefs by lazy {
@@ -273,13 +299,16 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
      * @return false only if the radio reported a failure for any part.
      */
     private suspend fun sendAndAwait(scheduleId: Long, index: Int, r: Recipient, message: String): Boolean {
+        val fake = radio
         val smsManager =
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                if (fake != null) {
+                    null
+                } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                     applicationContext.getSystemService(SmsManager::class.java)
                 } else {
                     @Suppress("DEPRECATION") SmsManager.getDefault()
                 }
-        val parts = smsManager.divideMessage(message)
+        val parts = fake?.divideMessage(message) ?: smsManager!!.divideMessage(message)
         val partCount = parts.size.coerceAtLeast(1)
 
         // Unique action per send, delivered only to this app (explicit package and a
@@ -306,10 +335,13 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                         PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
                 )
             }
-            if (parts.size <= 1) {
-                smsManager.sendTextMessage(r.number, null, message, sentIntents[0], null)
+            onHandingToRadio?.invoke(r.number, message, partCount, action)
+            if (fake != null) {
+                fake.send(r.number, parts, sentIntents)
+            } else if (parts.size <= 1) {
+                smsManager!!.sendTextMessage(r.number, null, message, sentIntents[0], null)
             } else {
-                smsManager.sendMultipartTextMessage(r.number, null, parts, sentIntents, null)
+                smsManager!!.sendMultipartTextMessage(r.number, null, parts, sentIntents, null)
             }
             markSent(scheduleId, r.number, true)
 
