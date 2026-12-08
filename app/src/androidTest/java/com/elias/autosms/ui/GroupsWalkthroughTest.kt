@@ -4,7 +4,12 @@ import android.Manifest
 import android.app.Activity
 import android.os.Build
 import android.util.Log
+import android.graphics.Rect
+import android.view.View
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
@@ -18,6 +23,7 @@ import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.RootMatchers.isPlatformPopup
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -159,18 +165,20 @@ class GroupsWalkthroughTest {
         eventually { onView(withId(R.id.fabAdd)).check(matches(isDisplayed())) }
         onView(withId(R.id.fabAdd)).perform(click())
         pause()
-        onView(withId(R.id.buttonSendGroup)).perform(scrollTo(), click())
+        scrollAndClick(R.id.buttonSendGroup)
         pause()
         pickGroup()
         pause()
 
-        onView(withId(R.id.editTextMessage)).perform(scrollTo(), replaceText(message), closeSoftKeyboard())
+        bringIntoView(R.id.editTextMessage)
+        onView(withId(R.id.editTextMessage)).perform(replaceText(message), closeSoftKeyboard())
+        hideKeyboard()
         pause()
 
         setTimeOneMinuteAhead()
         pause()
 
-        onView(withId(R.id.buttonSave)).perform(scrollTo(), click())
+        scrollAndClick(R.id.buttonSave)
         pause()
 
         // Schedule list shows the group chip.
@@ -223,7 +231,7 @@ class GroupsWalkthroughTest {
     /** Opens the group dropdown and picks [groupName]; groups load async in onResume. */
     private fun pickGroup() {
         eventually {
-            onView(withId(R.id.autoCompleteGroup)).perform(scrollTo(), click())
+            scrollAndClick(R.id.autoCompleteGroup)
             pause()
             try {
                 onView(withText(groupName)).inRoot(isPlatformPopup()).perform(click())
@@ -237,6 +245,12 @@ class GroupsWalkthroughTest {
             }
         }
         eventually { onView(withId(R.id.autoCompleteGroup)).check(matches(withText(groupName))) }
+        // Make sure the dropdown popup is gone so it can't cover/steal later clicks.
+        val a = resumedActivity()
+        instrumentation.runOnMainSync {
+            a?.findViewById<android.widget.AutoCompleteTextView>(R.id.autoCompleteGroup)?.dismissDropDown()
+        }
+        instrumentation.waitForIdleSync()
     }
 
     /**
@@ -249,7 +263,7 @@ class GroupsWalkthroughTest {
         val h24 = target.get(Calendar.HOUR_OF_DAY)
         val minute = target.get(Calendar.MINUTE)
 
-        onView(withId(R.id.buttonSelectTime)).perform(scrollTo(), click())
+        scrollAndClick(R.id.buttonSelectTime)
         pause()
 
         val activity = resumedActivity() as AppCompatActivity
@@ -267,6 +281,16 @@ class GroupsWalkthroughTest {
         }
         pause()
         onView(withText(MR.string.mtrl_timepicker_confirm)).inRoot(isDialog()).perform(click())
+        // Wait for the picker dialog to be fully gone before touching the screen again.
+        eventually {
+            var stillShown = false
+            instrumentation.runOnMainSync {
+                activity.supportFragmentManager.executePendingTransactions()
+                stillShown = activity.supportFragmentManager.findFragmentByTag("TIME_PICKER") != null
+            }
+            check(!stillShown) { "time picker still showing" }
+        }
+        instrumentation.waitForIdleSync()
 
         val h12 = if (h24 % 12 == 0) 12 else h24 % 12
         val expected = "%d:%02d %s".format(h12, minute, if (h24 < 12) "AM" else "PM")
@@ -276,6 +300,55 @@ class GroupsWalkthroughTest {
                 shown = activity.findViewById<TextView>(R.id.textSelectedTime).text.toString()
             }
             assertEquals("selected time", expected, shown)
+        }
+    }
+
+    /** Close the soft keyboard and wait until the IME inset is actually gone. */
+    private fun hideKeyboard() {
+        attempt { onView(isRoot()).perform(closeSoftKeyboard()) }
+        val a = resumedActivity() ?: return
+        val end = System.currentTimeMillis() + 3000
+        while (System.currentTimeMillis() < end) {
+            var imeVisible = false
+            instrumentation.runOnMainSync {
+                imeVisible = ViewCompat.getRootWindowInsets(a.window.decorView)
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            }
+            if (!imeVisible) break
+            Thread.sleep(200)
+        }
+        instrumentation.waitForIdleSync()
+    }
+
+    /**
+     * Scroll [id] fully into the visible part of its ScrollView. Tries Espresso's scrollTo()
+     * first; if that leaves it clipped, scrolls the enclosing ScrollView directly, accounting
+     * for its padding (ScrollView's own scroll-into-view ignores padding).
+     */
+    private fun bringIntoView(id: Int) {
+        hideKeyboard()
+        if (attempt { onView(withId(id)).perform(scrollTo()) }) return
+        val a = resumedActivity() ?: return
+        instrumentation.runOnMainSync {
+            val target = a.findViewById<View>(id) ?: return@runOnMainSync
+            var p = target.parent
+            while (p != null && p !is ScrollView) p = p.parent
+            val sv = p as? ScrollView ?: return@runOnMainSync
+            val r = Rect(0, 0, target.width, target.height)
+            sv.offsetDescendantRectToMyCoords(target, r)
+            val viewport = sv.height - sv.paddingTop - sv.paddingBottom
+            // r is in content coordinates (already includes the child offset, not scrollY).
+            val y = r.top - sv.paddingTop - (viewport - r.height()) / 2
+            sv.scrollTo(0, y.coerceAtLeast(0))
+        }
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun scrollAndClick(id: Int) {
+        eventually {
+            bringIntoView(id)
+            onView(withId(id)).check(matches(isDisplayed()))
+            onView(withId(id)).perform(click())
         }
     }
 
