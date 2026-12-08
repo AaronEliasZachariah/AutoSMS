@@ -116,7 +116,7 @@ class SmsSendingTest {
     }
 
     @After
-    fun tearDown() = runBlocking {
+    fun tearDown(): Unit = runBlocking {
         SmsWorker.onHandingToRadio = null
         receivers.forEach { runCatching { context.unregisterReceiver(it) } }
         val manager = SmsScheduleManager(context)
@@ -144,7 +144,7 @@ class SmsSendingTest {
     // ------------------------------------------------------------------ tests
 
     @Test
-    fun singleRecipient_sendsOnce_radioOk_oneOffDisabled() = runBlocking {
+    fun singleRecipient_sendsOnce_radioOk_oneOffDisabled(): Unit = runBlocking {
         val text = "AutoSMS single $token"
         val id = insert(schedule(name = "Solo", number = "5556", message = text))
 
@@ -161,7 +161,7 @@ class SmsSendingTest {
     }
 
     @Test
-    fun multiRecipient_eachGetsOwnSms_progressRecordedPerNumber() = runBlocking {
+    fun multiRecipient_eachGetsOwnSms_progressRecordedPerNumber(): Unit = runBlocking {
         val text = "AutoSMS multi $token"
         val recipients = listOf(Recipient("Ann", "5556"), Recipient("Ben", "5558"), Recipient("Cat", "5560"))
         val (names, numbers) = SmsSchedule.packRecipients(recipients)
@@ -185,7 +185,7 @@ class SmsSendingTest {
     }
 
     @Test
-    fun groupSchedule_mergesNamePerMember_shortAndLongMultipart() = runBlocking {
+    fun groupSchedule_mergesNamePerMember_shortAndLongMultipart(): Unit = runBlocking {
         val groupId = db.groupDao().insertGroup(ContactGroup(name = "Send Test $token", colour = 0xFF1E88E5.toInt()))
         createdGroups += groupId
         db.groupDao().insertMember(GroupMember(groupId = groupId, name = "Alice Smith", number = "5556"))
@@ -229,7 +229,7 @@ class SmsSendingTest {
     }
 
     @Test
-    fun recurringSchedule_sendsAndReschedulesNextRun() = runBlocking {
+    fun recurringSchedule_sendsAndReschedulesNextRun(): Unit = runBlocking {
         val text = "AutoSMS recurring $token"
         val id = insert(schedule(name = "Daily", number = "5556", message = text, recurring = true))
         val before = System.currentTimeMillis()
@@ -251,7 +251,7 @@ class SmsSendingTest {
     }
 
     @Test
-    fun retry_neverResendsNumbersAlreadyHandedToRadio() = runBlocking {
+    fun retry_neverResendsNumbersAlreadyHandedToRadio(): Unit = runBlocking {
         val text = "AutoSMS retry $token"
         val recipients = listOf(Recipient("Ann", "5556"), Recipient("Ben", "5558"), Recipient("Cat", "5560"))
         val (names, numbers) = SmsSchedule.packRecipients(recipients)
