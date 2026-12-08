@@ -29,7 +29,10 @@ data class SmsSchedule(
         // how many minutes past the target time we're still willing to send (-1 = no limit)
         val missedCutoffMinutes: Int = DEFAULT_CUTOFF_MINUTES,
         // post a "Sent to …" notification after each automated send
-        val notifyOnSend: Boolean = false
+        val notifyOnSend: Boolean = false,
+        // When set, recipients come from this contact group, resolved at send time.
+        // contactName then holds a snapshot of the group name and phoneNumber is empty.
+        val groupId: Long? = null
 ) : Parcelable {
 
     /** Each recipient as (displayName, phoneNumber). Every one is sent an individual SMS. */
@@ -52,6 +55,12 @@ data class SmsSchedule(
             else -> "${r[0].name}, ${r[1].name} +${r.size - 2}"
         }
     }
+
+    fun isGroupSchedule(): Boolean = groupId != null
+
+    /** Text for one recipient. `{name}` is only merged for group schedules; 1.8-style messages are sent verbatim. */
+    fun messageFor(recipientName: String?): String =
+            if (isGroupSchedule()) MergeTags.apply(message, recipientName) else message
 
     fun phoneSummary(): String = recipients().joinToString(", ") { it.number }
 

@@ -36,4 +36,5 @@
 
     <!-- Adaptive launcher icon background (matches the artwork's navy edge). -->
     <color name="ic_launcher_background">#0F1B31</color>
+    <color name="swatch_selected_ring">#FF202020</color>
 </resources>

@@ -7,7 +7,11 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.elias.autosms.R
+import android.content.res.ColorStateList
+import com.elias.autosms.data.GroupColours
+import com.elias.autosms.data.GroupWithCount
 import com.elias.autosms.data.SmsSchedule
+import com.google.android.material.color.MaterialColors
 import com.elias.autosms.databinding.ItemSmsScheduleBinding
 
 class SmsScheduleAdapter(
@@ -26,18 +30,50 @@ class SmsScheduleAdapter(
         }
     }
 
+    private var groups: Map<Long, GroupWithCount> = emptyMap()
+
+    /** Current groups, for the name/colour chip on schedules that send to a group. */
+    fun setGroups(list: List<GroupWithCount>) {
+        groups = list.associateBy { it.id }
+        // Only group rows depend on this; the list is small so a full rebind is fine.
+        notifyItemRangeChanged(0, itemCount)
+    }
+
     class SmsScheduleViewHolder(private val binding: ItemSmsScheduleBinding) :
             RecyclerView.ViewHolder(binding.root) {
 
         fun bind(
                 schedule: SmsSchedule,
+                group: GroupWithCount?,
                 onToggleClick: (SmsSchedule) -> Unit,
                 onEditClick: (SmsSchedule) -> Unit,
                 onDeleteClick: (SmsSchedule) -> Unit
         ) {
             binding.apply {
-                textContactName.text = schedule.recipientSummary()
-                textPhoneNumber.text = schedule.phoneSummary()
+                val ctx = binding.root.context
+                if (schedule.groupId == null) {
+                    textContactName.text = schedule.recipientSummary()
+                    textPhoneNumber.text = schedule.phoneSummary()
+                    chipGroup.visibility = View.GONE
+                } else {
+                    chipGroup.visibility = View.VISIBLE
+                    if (group != null) {
+                        textContactName.text = group.name
+                        textPhoneNumber.text = ctx.getString(R.string.schedule_group_people, group.memberCount)
+                        val bg = group.colour
+                        chipGroup.text = group.name
+                        chipGroup.chipBackgroundColor = ColorStateList.valueOf(bg)
+                        chipGroup.setTextColor(GroupColours.onColour(bg))
+                    } else {
+                        // Group was deleted: this schedule will skip and notify when it fires.
+                        textContactName.text = schedule.contactName
+                        textPhoneNumber.text = ctx.getString(R.string.group_deleted_label)
+                        chipGroup.text = ctx.getString(R.string.group_deleted_label)
+                        chipGroup.chipBackgroundColor =
+                                ColorStateList.valueOf(MaterialColors.getColor(chipGroup, com.google.android.material.R.attr.colorErrorContainer))
+                        chipGroup.setTextColor(MaterialColors.getColor(chipGroup, com.google.android.material.R.attr.colorOnErrorContainer))
+                    }
+                }
                 textMessage.text = schedule.message
                 textTime.text = schedule.getFormattedTime()
 
@@ -98,7 +134,8 @@ class SmsScheduleAdapter(
     }
 
     override fun onBindViewHolder(holder: SmsScheduleViewHolder, position: Int) {
-        holder.bind(getItem(position), onToggleClick, onEditClick, onDeleteClick)
+        val item = getItem(position)
+        holder.bind(item, item.groupId?.let { groups[it] }, onToggleClick, onEditClick, onDeleteClick)
     }
 
     override fun onViewRecycled(holder: SmsScheduleViewHolder) {

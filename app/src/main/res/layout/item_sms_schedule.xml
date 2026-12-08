@@ -43,6 +43,17 @@
                     android:textColor="?android:attr/textColorSecondary"
                     tools:text="+1 234 567 8900" />
 
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipGroup"
+                    style="@style/Widget.Material3.Chip.Assist"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:visibility="gone"
+                    tools:text="Staff"
+                    tools:visibility="visible" />
+
             </LinearLayout>
 
             <TextView

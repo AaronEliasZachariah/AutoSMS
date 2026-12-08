@@ -16,6 +16,7 @@ import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
@@ -23,9 +24,13 @@ import androidx.core.os.BundleCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import com.elias.autosms.R
+import com.elias.autosms.data.GroupWithCount
+import com.elias.autosms.data.MergeTags
 import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsSchedule
+import com.elias.autosms.data.SmsScheduleDatabase
 import com.elias.autosms.databinding.ActivityAddEditScheduleBinding
 import com.elias.autosms.viewmodel.AddEditScheduleViewModel
 import com.elias.autosms.viewmodel.AddEditScheduleViewModelFactory
@@ -36,6 +41,7 @@ import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlinx.coroutines.launch
 
 class AddEditScheduleActivity : AppCompatActivity() {
 
@@ -45,6 +51,13 @@ class AddEditScheduleActivity : AppCompatActivity() {
     // contact name and number. null if not selected
     // Everyone this schedule sends to; each gets an individual SMS.
     private val recipients = mutableListOf<Recipient>()
+
+    // "Send to" mode: a saved group (resolved at send time) instead of the people above.
+    private var sendToGroup = false
+    private var groups: List<GroupWithCount> = emptyList()
+    private var selectedGroupId: Long? = null
+    private var groupsLoaded = false
+    private var firstMemberName: String? = null
 
     // time selection - default to 9:00 am
     private var selectedHour = 9
@@ -84,6 +97,12 @@ class AddEditScheduleActivity : AppCompatActivity() {
         setupViewModel()
         setupViews()
         handleIntent()
+    }
+
+    // Groups may have been created/edited on the Groups screen while we were away.
+    override fun onResume() {
+        super.onResume()
+        loadGroups()
     }
 
     override fun onDestroy() {
@@ -152,6 +171,25 @@ class AddEditScheduleActivity : AppCompatActivity() {
         }
 
         binding.toggleGroupContactType.check(R.id.buttonContactMode)
+
+        // People vs saved group
+        binding.toggleSendTo.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (isChecked) {
+                sendToGroup = checkedId == R.id.buttonSendGroup
+                applySendToMode()
+            }
+        }
+        binding.toggleSendTo.check(R.id.buttonSendPeople)
+        binding.autoCompleteGroup.setOnItemClickListener { _, _, position, _ ->
+            selectedGroupId = groups.getOrNull(position)?.id
+            refreshGroupInfo()
+        }
+        binding.buttonManageGroups.setOnClickListener { startActivity(GroupsActivity.intent(this)) }
+        binding.editTextMessage.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) = updateMergePreview()
+        })
         binding.layoutCustomMessage.visibility = View.VISIBLE
 
         binding.buttonSelectContact.setOnClickListener { openContactPicker() }
@@ -292,6 +330,10 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
             if (recipients.isEmpty()) recipients.addAll(schedule.recipients())
             renderRecipients()
+            if (schedule.groupId != null) {
+                selectedGroupId = schedule.groupId
+                binding.toggleSendTo.check(R.id.buttonSendGroup)
+            }
             binding.switchNotifyOnSend.isChecked = schedule.notifyOnSend
 
             binding.editTextMessage.setText(schedule.message)
@@ -504,14 +546,34 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private fun saveSchedule() {
         val message = binding.editTextMessage.text.toString().trim()
 
-        // Pick up anything typed but not yet added with the + button.
-        if (!addTypedNumbers(showErrors = true)) return
-
-        if (recipients.isEmpty()) {
-            Toast.makeText(this, getString(R.string.please_select_contact), Toast.LENGTH_SHORT).show()
-            return
+        val contactName: String
+        val phoneNumber: String
+        val groupId: Long?
+        val recipientCount: Int
+        if (sendToGroup) {
+            val group = groups.firstOrNull { it.id == selectedGroupId }
+            if (group == null) {
+                Toast.makeText(this, getString(R.string.group_pick_required), Toast.LENGTH_SHORT).show()
+                return
+            }
+            // Members are looked up at send time; the name is only a snapshot for display.
+            contactName = group.name
+            phoneNumber = ""
+            groupId = group.id
+            recipientCount = group.memberCount
+        } else {
+            // Pick up anything typed but not yet added with the + button.
+            if (!addTypedNumbers(showErrors = true)) return
+            if (recipients.isEmpty()) {
+                Toast.makeText(this, getString(R.string.please_select_contact), Toast.LENGTH_SHORT).show()
+                return
+            }
+            val packed = SmsSchedule.packRecipients(recipients)
+            contactName = packed.first
+            phoneNumber = packed.second
+            groupId = null
+            recipientCount = recipients.size
         }
-        val (contactName, phoneNumber) = SmsSchedule.packRecipients(recipients)
 
         if (message.isEmpty()) {
             Toast.makeText(this, getString(R.string.please_enter_message), Toast.LENGTH_SHORT).show()
@@ -550,14 +612,97 @@ class AddEditScheduleActivity : AppCompatActivity() {
                         missedCutoffMinutes = cutoffLabelToMinutes(
                                 binding.autoCompleteMissedCutoff.text.toString()
                         ),
-                        notifyOnSend = binding.switchNotifyOnSend.isChecked
+                        notifyOnSend = binding.switchNotifyOnSend.isChecked,
+                        groupId = groupId
                 )
 
-        // don't toast or finish here — wait for saveResult; we only finish when the ViewModel reports success.
+        if (recipientCount > GroupDetailActivity.LARGE_GROUP) {
+            // Carrier charges/limits: make the user confirm before we commit to it.
+            AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.many_recipients_title, recipientCount))
+                    .setMessage(R.string.many_recipients_message)
+                    .setPositiveButton(R.string.many_recipients_continue) { _, _ -> persist(schedule) }
+                    .setNegativeButton(R.string.cancel_button, null)
+                    .show()
+        } else {
+            persist(schedule)
+        }
+    }
+
+    // don't toast or finish here — wait for saveResult; we only finish when the ViewModel reports success.
+    private fun persist(schedule: SmsSchedule) {
         if (isEditMode) {
             viewModel.updateSchedule(schedule)
         } else {
             viewModel.insertSchedule(schedule)
+        }
+    }
+
+    // ---- send to: people / group ----
+
+    private fun applySendToMode() {
+        binding.layoutPeopleSection.visibility = if (sendToGroup) View.GONE else View.VISIBLE
+        binding.layoutGroupSection.visibility = if (sendToGroup) View.VISIBLE else View.GONE
+        refreshGroupInfo()
+        updateMergePreview()
+    }
+
+    private fun loadGroups() {
+        lifecycleScope.launch {
+            val dao = SmsScheduleDatabase.getDatabase(this@AddEditScheduleActivity).groupDao()
+            groups = dao.getGroupsWithCount()
+            groupsLoaded = true
+            binding.autoCompleteGroup.setAdapter(
+                    ArrayAdapter(this@AddEditScheduleActivity, android.R.layout.simple_dropdown_item_1line, groups.map { it.name })
+            )
+            val selected = groups.firstOrNull { it.id == selectedGroupId }
+            binding.autoCompleteGroup.setText(selected?.name.orEmpty(), false)
+            firstMemberName = selected?.let { dao.getMembers(it.id).firstOrNull { m -> m.number.isNotBlank() }?.displayName }
+            lastPreviewGroupId = selected?.id
+            refreshGroupInfo()
+            updateMergePreview()
+        }
+    }
+
+    private fun refreshGroupInfo() {
+        if (!sendToGroup) return
+        val selected = groups.firstOrNull { it.id == selectedGroupId }
+        binding.textGroupInfo.text = when {
+            !groupsLoaded -> ""
+            selected != null -> when (selected.memberCount) {
+                0 -> getString(R.string.group_info_empty)
+                1 -> getString(R.string.group_info_one)
+                else -> getString(R.string.group_info_members, selected.memberCount)
+            }
+            selectedGroupId != null -> getString(R.string.group_info_missing)
+            groups.isEmpty() -> getString(R.string.group_info_no_groups)
+            else -> getString(R.string.group_pick_none)
+        }
+        if (selected != null && selected.id != lastPreviewGroupId) {
+            lastPreviewGroupId = selected.id
+            lifecycleScope.launch {
+                val dao = SmsScheduleDatabase.getDatabase(this@AddEditScheduleActivity).groupDao()
+                firstMemberName = dao.getMembers(selected.id).firstOrNull { it.number.isNotBlank() }?.displayName
+                updateMergePreview()
+            }
+        }
+        updateMergePreview()
+    }
+
+    private var lastPreviewGroupId: Long? = null
+
+    /** Live preview of the {name} merge tag for the first person who will receive it. */
+    private fun updateMergePreview() {
+        val message = binding.editTextMessage.text?.toString().orEmpty()
+        val name: String? = if (sendToGroup) firstMemberName else null
+        val show = sendToGroup && MergeTags.hasTags(message) && name != null
+        binding.textMergePreview.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            binding.textMergePreview.text = getString(
+                    R.string.merge_preview,
+                    name!!.ifBlank { getString(R.string.merge_preview_person) },
+                    MergeTags.apply(message, name)
+            )
         }
     }
 
@@ -640,6 +785,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
             }
             group.addView(chip)
         }
+        updateMergePreview()
         group.visibility = if (recipients.isEmpty()) View.GONE else View.VISIBLE
         binding.textSelectedContact.visibility = if (recipients.isEmpty()) View.VISIBLE else View.GONE
     }
@@ -647,11 +793,15 @@ class AddEditScheduleActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putParcelableArrayList(STATE_RECIPIENTS, ArrayList(recipients))
+        outState.putBoolean(STATE_SEND_TO_GROUP, sendToGroup)
+        selectedGroupId?.let { outState.putLong(STATE_GROUP_ID, it) }
     }
 
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
         val saved = BundleCompat.getParcelableArrayList(savedInstanceState, STATE_RECIPIENTS, Recipient::class.java)
+        selectedGroupId = if (savedInstanceState.containsKey(STATE_GROUP_ID)) savedInstanceState.getLong(STATE_GROUP_ID) else null
+        if (savedInstanceState.getBoolean(STATE_SEND_TO_GROUP)) binding.toggleSendTo.check(R.id.buttonSendGroup)
         if (saved != null) {
             recipients.clear()
             recipients.addAll(saved)
@@ -681,6 +831,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
     companion object {
         private const val STATE_RECIPIENTS = "recipients"
+        private const val STATE_SEND_TO_GROUP = "sendToGroup"
+        private const val STATE_GROUP_ID = "groupId"
     }
 
     override fun onSupportNavigateUp(): Boolean {

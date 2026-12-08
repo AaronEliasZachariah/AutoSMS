@@ -24,4 +24,5 @@
     <color name="md_on_surface_variant">#C7C5D0</color>
     <color name="md_outline">#90909A</color>
 
+    <color name="swatch_selected_ring">#FFF0F0F0</color>
 </resources>

@@ -23,6 +23,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.elias.autosms.R
+import com.elias.autosms.data.SmsScheduleDatabase
 import com.elias.autosms.databinding.ActivityMainBinding
 import com.elias.autosms.repository.SmsScheduleRepository
 import com.elias.autosms.ui.adapter.SmsScheduleAdapter
@@ -128,6 +129,17 @@ class MainActivity : AppCompatActivity() {
         binding.recyclerView.adapter = null
     }
 
+    override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        menuInflater.inflate(R.menu.main_menu, menu)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean =
+            if (item.itemId == R.id.action_groups) {
+                startActivity(GroupsActivity.intent(this))
+                true
+            } else super.onOptionsItemSelected(item)
+
     // Setup toolbar with menu
     private fun setupToolbar() {
         setSupportActionBar(binding.toolbar)
@@ -183,6 +195,9 @@ class MainActivity : AppCompatActivity() {
 
     // Observe LiveData for schedule updates with lifecycle awareness
     private fun observeSchedules() {
+        // Group names/colours/counts for the chips on group schedules (live, so renames show).
+        SmsScheduleDatabase.getDatabase(this).groupDao().observeGroupsWithCount()
+                .observe(this) { adapter.setGroups(it) }
         viewModel.allSchedules.observe(this) { schedules ->
             adapter.submitList(schedules)
             binding.emptyView.visibility =
