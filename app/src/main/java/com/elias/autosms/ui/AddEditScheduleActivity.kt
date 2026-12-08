@@ -11,6 +11,7 @@ import android.provider.ContactsContract
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.Toast
@@ -23,6 +24,7 @@ import androidx.core.content.IntentCompat
 import androidx.core.os.BundleCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.elias.autosms.R
@@ -84,13 +86,19 @@ class AddEditScheduleActivity : AppCompatActivity() {
         binding = ActivityAddEditScheduleBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        // Inset the ScrollView with margins, not padding. ScrollView ignores its own padding
+        // when it scrolls a focused or requested child into view, so with the bars/keyboard as
+        // padding a field could be "scrolled into view" yet sit clipped under the keyboard or
+        // nav bar (e.g. the message box, Select time, Save on small screens).
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
             val systemBars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() or
                             WindowInsetsCompat.Type.displayCutout() or
                             WindowInsetsCompat.Type.ime()
             )
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            v.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                setMargins(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            }
             insets
         }
 
