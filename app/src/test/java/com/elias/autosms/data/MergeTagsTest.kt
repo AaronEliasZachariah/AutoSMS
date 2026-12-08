@@ -46,4 +46,12 @@ class MergeTagsTest {
     @Test fun multilineKeepsLineBreaks() {
         assertEquals("Hi,\nsee you", MergeTags.apply("Hi {name},\nsee you", ""))
     }
+
+    /** Android's ICU regex rejects an unescaped `}`; the JVM doesn't, so guard the pattern text. */
+    @Test fun tagPatternEscapesBothBraces() {
+        val p = MergeTags.NAME_TAG_PATTERN
+        p.forEachIndexed { i, c ->
+            if (c == '{' || c == '}') assertTrue("unescaped '$c' at $i in $p", i > 0 && p[i - 1] == '\\')
+        }
+    }
 }

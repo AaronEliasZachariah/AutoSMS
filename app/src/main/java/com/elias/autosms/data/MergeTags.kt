@@ -4,7 +4,10 @@ package com.elias.autosms.data
 object MergeTags {
 
     const val NAME_TAG = "{name}"
-    private val tagRegex = Regex("""\{name}""", RegexOption.IGNORE_CASE)
+    // Both braces must be escaped: Android's ICU regex engine rejects an unescaped `}`
+    // (PatternSyntaxException), even though the desktop JVM accepts it.
+    internal const val NAME_TAG_PATTERN = """\{name\}"""
+    private val tagRegex = Regex(NAME_TAG_PATTERN, RegexOption.IGNORE_CASE)
 
     fun hasTags(message: String): Boolean = tagRegex.containsMatchIn(message)
 
