@@ -15,7 +15,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.elias.autosms.R
-import com.elias.autosms.data.MergeTags
 import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.ui.MainActivity
@@ -78,7 +77,7 @@ object SmsFallbackNotifier {
         recipients.forEach { r ->
             // Index in the full list, so ids/request codes stay stable across partial runs.
             val index = all.indexOf(r).let { if (it < 0) all.size else it }
-            val text = MergeTags.apply(schedule.message, r.name)
+            val text = schedule.messageFor(r.name)
             val compose = buildComposeIntent(r.number, text)
             // Direct activity PendingIntent (no trampoline) — required on Android 12+.
             val contentIntent = PendingIntent.getActivity(

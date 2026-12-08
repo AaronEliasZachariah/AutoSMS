@@ -58,6 +58,10 @@ data class SmsSchedule(
 
     fun isGroupSchedule(): Boolean = groupId != null
 
+    /** Text for one recipient. `{name}` is only merged for group schedules; 1.8-style messages are sent verbatim. */
+    fun messageFor(recipientName: String?): String =
+            if (isGroupSchedule()) MergeTags.apply(message, recipientName) else message
+
     fun phoneSummary(): String = recipients().joinToString(", ") { it.number }
 
     // Formats the time in 12-hour format with AM/PM for UI display

@@ -694,8 +694,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
     /** Live preview of the {name} merge tag for the first person who will receive it. */
     private fun updateMergePreview() {
         val message = binding.editTextMessage.text?.toString().orEmpty()
-        val name: String? = if (sendToGroup) firstMemberName else recipients.firstOrNull()?.name
-        val show = MergeTags.hasTags(message) && name != null
+        val name: String? = if (sendToGroup) firstMemberName else null
+        val show = sendToGroup && MergeTags.hasTags(message) && name != null
         binding.textMergePreview.visibility = if (show) View.VISIBLE else View.GONE
         if (show) {
             binding.textMergePreview.text = getString(

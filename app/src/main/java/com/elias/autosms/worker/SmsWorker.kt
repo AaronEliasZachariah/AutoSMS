@@ -14,7 +14,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.elias.autosms.data.GroupResolution
 import com.elias.autosms.data.GroupResolver
-import com.elias.autosms.data.MergeTags
 import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.data.SmsScheduleDatabase
@@ -131,7 +130,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 // Pause between recipients so carriers don't throttle a burst of texts.
                 if (index > 0) delay(SEND_DELAY_MS)
                 val outcome = try {
-                    sendAndAwait(scheduleId, index, r, MergeTags.apply(schedule.message, r.name))
+                    sendAndAwait(scheduleId, index, r, schedule.messageFor(r.name))
                 } catch (e: SecurityException) {
                     // Permission revoked mid-run: everyone not yet sent gets a tap-to-send instead.
                     Log.e(TAG, "SMS permission lost mid-send, falling back to notification", e)
