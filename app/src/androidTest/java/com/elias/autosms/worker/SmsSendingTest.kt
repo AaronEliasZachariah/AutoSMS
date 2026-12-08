@@ -2,6 +2,8 @@ package com.elias.autosms.worker
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -10,8 +12,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.telephony.SmsManager
+import android.telephony.SmsMessage
 import android.telephony.TelephonyManager
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,7 +38,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -42,9 +45,15 @@ import org.junit.runner.RunWith
 
 /**
  * Drives the REAL send path: the production [SmsWorker] (built with
- * TestListenableWorkerBuilder, so its own doWork runs) against the real Room database and
- * the device's real SmsManager/modem. Nothing is mocked. On Firebase Test Lab virtual
- * devices the emulated modem answers each part's SENT PendingIntent with RESULT_OK.
+ * TestListenableWorkerBuilder, so its own doWork runs) against the real Room database.
+ *
+ * Radio: on a device with a READY SIM and SMS support the real SmsManager/modem is used.
+ * Otherwise (e.g. Firebase Test Lab virtual devices, where the SIM never reaches READY) the
+ * test runs in FAKE RADIO MODE: [SmsWorker.radio] is set to [FakeRadio], which records
+ * the exact (number, parts, sentIntents) the worker hands over and fires each part's SENT
+ * PendingIntent with RESULT_OK (or RESULT_ERROR_GENERIC_FAILURE for chosen numbers). Every
+ * step up to the radio (merge, split, progress record, SENT receiver, retry, reschedule,
+ * notifications) is then the production code; only the modem is replaced.
  *
  * How a send is verified:
  *  - [SmsWorker.onHandingToRadio] (test-only observer, null in production) reports the exact
@@ -52,7 +61,7 @@ import org.junit.runner.RunWith
  *    it will be answered on. The test registers its own receiver for that same action
  *    (before the send happens), so it sees every part's result code from the radio.
  *  - Worker result, per-number progress record, schedule state in the DB.
- *  - Best effort: content://sms/sent via shell (asserted only if the query is permitted).
+ *  - Real radio only, best effort: content://sms/sent via shell (asserted if readable).
  */
 @RunWith(AndroidJUnit4::class)
 class SmsSendingTest {
@@ -82,6 +91,31 @@ class SmsSendingTest {
     )
 
     private data class SentResult(val action: String, val part: Int, val resultCode: Int)
+
+    /** What [FakeRadio] received for one send. */
+    private data class RadioSend(val number: String, val parts: List<String>, val sentIntents: Int)
+
+    /**
+     * Stands in for SmsManager. Splits like SmsManager (SmsMessage.divideMessage is what
+     * SmsManager.divideMessage uses) and answers every part's SENT PendingIntent.
+     */
+    private inner class FakeRadio : SmsWorker.SmsRadio {
+        val sends = Collections.synchronizedList(mutableListOf<RadioSend>())
+        /** Numbers whose parts are answered with RESULT_ERROR_GENERIC_FAILURE. */
+        val failNumbers: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+
+        override fun divideMessage(text: String): ArrayList<String> = divide(text)
+
+        override fun send(number: String, parts: ArrayList<String>, sentIntents: ArrayList<PendingIntent>) {
+            sends += RadioSend(number, parts.toList(), sentIntents.size)
+            val code = if (number in failNumbers) SmsManager.RESULT_ERROR_GENERIC_FAILURE else Activity.RESULT_OK
+            Log.i(TAG, "FAKE RADIO: to=$number parts=${parts.size} -> result $code")
+            sentIntents.forEach { it.send(context, code, null) }
+        }
+    }
+
+    /** Non-null in FAKE RADIO MODE. */
+    private var fakeRadio: FakeRadio? = null
 
     private val handOffs = Collections.synchronizedList(mutableListOf<HandOff>())
     private val sentResults = Collections.synchronizedList(mutableListOf<SentResult>())
@@ -118,6 +152,7 @@ class SmsSendingTest {
     @After
     fun tearDown(): Unit = runBlocking {
         SmsWorker.onHandingToRadio = null
+        SmsWorker.radio = null
         receivers.forEach { runCatching { context.unregisterReceiver(it) } }
         val manager = SmsScheduleManager(context)
         createdSchedules.forEach {
@@ -154,6 +189,7 @@ class SmsSendingTest {
         assertEquals(listOf("5556" to text), handOffs.map { it.number to it.text })
         assertEquals(1, handOffs[0].parts)
         assertAllPartsSentOk()
+        assertRadioGot(listOf("5556" to text))
         assertFalse("one-off schedule must be disabled after sending",
                 db.smsScheduleDao().getScheduleById(id)!!.isEnabled)
         assertProgressCleared(id)
@@ -179,6 +215,7 @@ class SmsSendingTest {
             }
         }
         assertAllPartsSentOk()
+        assertRadioGot(recipients.map { it.number to text })
         assertFalse(db.smsScheduleDao().getScheduleById(id)!!.isEnabled)
         assertProgressCleared(id)
         checkSentBox(recipients.map { it.number to text })
@@ -204,10 +241,11 @@ class SmsSendingTest {
         assertEquals(expectedShort, handOffs.map { it.number to it.text })
         assertTrue(handOffs.all { it.parts == 1 })
         assertAllPartsSentOk()
+        assertRadioGot(expectedShort)
         checkSentBox(expectedShort)
 
         // long (> 160 chars): must go multipart, merge still per member
-        handOffs.clear(); sentResults.clear()
+        handOffs.clear(); sentResults.clear(); fakeRadio?.sends?.clear()
         val filler = " This is a deliberately long AutoSMS instrumented test message that has to be" +
                 " split into several SMS parts by SmsManager.divideMessage before it is sent out."
         val longId = insert(schedule(name = "Send Test", number = "", message = "Hi {name}, L$token.$filler",
@@ -222,9 +260,10 @@ class SmsSendingTest {
         expectedLong.forEach { (_, t) -> assertTrue("test message must exceed 160 chars", t.length > 160) }
         handOffs.forEach { h ->
             assertTrue("long text must be multipart, was ${h.parts} part(s)", h.parts > 1)
-            assertEquals(smsManager().divideMessage(h.text).size, h.parts)
+            assertEquals(divide(h.text).size, h.parts)
         }
         assertAllPartsSentOk()
+        assertRadioGot(expectedLong)
         checkSentBox(expectedLong)
     }
 
@@ -239,6 +278,7 @@ class SmsSendingTest {
 
         assertEquals(listOf("5556" to text), handOffs.map { it.number to it.text })
         assertAllPartsSentOk()
+        assertRadioGot(listOf("5556" to text))
         val stored = db.smsScheduleDao().getScheduleById(id)!!
         assertTrue("recurring schedule must stay enabled", stored.isEnabled)
         val nextAt = context.getSharedPreferences("sms_alarm_times", Context.MODE_PRIVATE)
@@ -268,6 +308,7 @@ class SmsSendingTest {
         assertEquals("retry must only send to the numbers not yet sent",
                 listOf("5558", "5560"), handOffs.map { it.number })
         assertAllPartsSentOk()
+        assertRadioGot(listOf("5558" to text, "5560" to text))
         assertProgressCleared(id)
         assertFalse(db.smsScheduleDao().getScheduleById(id)!!.isEnabled)
 
@@ -278,8 +319,63 @@ class SmsSendingTest {
         checkSentBox(listOf("5558" to text, "5560" to text))
     }
 
+    /**
+     * The radio fails one number of three. Documented behaviour: the worker returns retry()
+     * (up to MAX_ATTEMPTS runs), each retry sends ONLY the failed number (the others are in
+     * the progress record), and on the last attempt it gives up: success (others went out),
+     * one-off disabled, progress cleared, and a "sent / failed" notification is posted.
+     * Runs only with the fake radio: a real modem can't be told to fail one number.
+     */
+    @Test
+    fun radioFailureForOneNumber_retriesOnlyThatNumber_thenNotifies(): Unit = runBlocking {
+        val radio = fakeRadio
+        org.junit.Assume.assumeTrue("needs FAKE RADIO MODE to inject a radio failure", radio != null)
+        radio!!.failNumbers += "5558"
+        val text = "AutoSMS fail $token"
+        val recipients = listOf(Recipient("Ann", "5556"), Recipient("Ben", "5558"), Recipient("Cat", "5560"))
+        val (names, numbers) = SmsSchedule.packRecipients(recipients)
+        val id = insert(schedule(name = names, number = numbers, message = text))
+        val workId = UUID.randomUUID()
+        val progress = context.getSharedPreferences("sms_send_progress", Context.MODE_PRIVATE)
+        context.getSystemService(NotificationManager::class.java).cancel("sent_$id", 0)
+
+        // Attempt 1: all three handed over, 5558 fails -> retry, progress keeps the two that went.
+        assertEquals(ListenableWorker.Result.retry(), runWorker(id, workId = workId, attempt = 0))
+        assertEquals(recipients.map { it.number }, radio.sends.map { it.number })
+        val afterFirst = progress.getString("s_$id", null)
+        assertNotNull("progress must survive a retry", afterFirst)
+        val kept = afterFirst!!.substringAfter("|").split(SmsSchedule.RECIPIENT_SEPARATOR).toSet()
+        assertEquals("progress after attempt 1", setOf("5556", "5560"), kept)
+        assertTrue("one-off must stay enabled while retrying", db.smsScheduleDao().getScheduleById(id)!!.isEnabled)
+        assertNoSentNotification(id)
+
+        // Attempt 2: only 5558 is re-sent; it fails again -> retry.
+        radio.sends.clear()
+        assertEquals(ListenableWorker.Result.retry(),
+                runWorker(id, workId = workId, attempt = 1, scheduledTime = System.currentTimeMillis() - 10 * 60_000L))
+        assertEquals("retry must resend only the failed number", listOf("5558"), radio.sends.map { it.number })
+        assertTrue(db.smsScheduleDao().getScheduleById(id)!!.isEnabled)
+
+        // Attempt 3 (last): only 5558 again, fails -> give up: success, disabled, notified.
+        radio.sends.clear()
+        assertEquals(ListenableWorker.Result.success(),
+                runWorker(id, workId = workId, attempt = SmsWorker.MAX_ATTEMPTS - 1,
+                        scheduledTime = System.currentTimeMillis() - 20 * 60_000L))
+        assertEquals("last attempt must resend only the failed number", listOf("5558"), radio.sends.map { it.number })
+        assertTrue("every hand-off carried the exact text", handOffs.all { it.text == text })
+        assertFalse("one-off disabled once the others went out", db.smsScheduleDao().getScheduleById(id)!!.isEnabled)
+        assertProgressCleared(id)
+        assertSentNotificationPosted(id)
+
+        // A further run of the finished job sends nothing.
+        radio.sends.clear()
+        assertEquals(ListenableWorker.Result.success(), runWorker(id, workId = workId, attempt = 2))
+        assertTrue(radio.sends.isEmpty())
+    }
+
     // ------------------------------------------------------------------ helpers
 
+    /** Real radio when the device can send; otherwise installs [FakeRadio] (FAKE RADIO MODE). */
     private fun requireTelephony() {
         val pm = context.packageManager
         val hasTelephony = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
@@ -291,15 +387,63 @@ class SmsSendingTest {
         Log.i(TAG, "Device ${Build.MANUFACTURER} ${Build.MODEL} API ${Build.VERSION.SDK_INT}: " +
                 "telephony=$hasTelephony messaging=$hasMessaging smsManager=${sms != null} simState=$simState " +
                 "operator=${tm?.networkOperatorName}")
-        if (!hasTelephony || !hasMessaging || sms == null) {
-            fail("DEVICE CANNOT SEND SMS: telephony=$hasTelephony messaging=$hasMessaging " +
-                    "smsManager=${sms != null} on ${Build.MODEL} API ${Build.VERSION.SDK_INT}. " +
-                    "This is a device limitation, not an app pass/fail.")
+        val canSend = hasTelephony && hasMessaging && sms != null && simState == TelephonyManager.SIM_STATE_READY
+        if (canSend) {
+            Log.i(TAG, "REAL RADIO MODE")
+            return
         }
-        if (simState != TelephonyManager.SIM_STATE_READY) {
-            fail("DEVICE CANNOT SEND SMS: SIM state is $simState (READY=${TelephonyManager.SIM_STATE_READY}) " +
-                    "on ${Build.MODEL} API ${Build.VERSION.SDK_INT}.")
+        Log.w(TAG, "FAKE RADIO MODE: device can't send (telephony=$hasTelephony messaging=$hasMessaging " +
+                "smsManager=${sms != null} simState=$simState, READY=${TelephonyManager.SIM_STATE_READY}); " +
+                "everything up to the radio is real, the modem is faked")
+        fakeRadio = FakeRadio().also { SmsWorker.radio = it }
+    }
+
+    /** How the message is split into parts: SmsManager's split on a real radio, the same rules otherwise. */
+    private fun divide(text: String): ArrayList<String> =
+            if (fakeRadio == null) smsManager().divideMessage(text)
+            else runCatching { smsManager().divideMessage(text) }.getOrNull() ?: fallbackDivide(text)
+
+    /**
+     * Used only if SmsManager.divideMessage itself is unavailable on a radio-less device:
+     * splits by SMS segment size, with the part count checked against the platform's
+     * SmsMessage.calculateLength. (Test texts are plain ASCII, so no extended-table septets.)
+     */
+    private fun fallbackDivide(text: String): ArrayList<String> {
+        val (count, _, _, unitSize) = SmsMessage.calculateLength(text, false).toList()
+        if (count <= 1) return arrayListOf(text)
+        val perPart = if (unitSize == SmsMessage.ENCODING_7BIT) 153 else 67
+        val parts = ArrayList(text.chunked(perPart))
+        assertEquals("fallback split of \"$text\" vs calculateLength", count, parts.size)
+        return parts
+    }
+
+    /** FAKE RADIO MODE: the radio got exactly these sends, parts re-joining to the text, one SENT intent per part. */
+    private fun assertRadioGot(expected: List<Pair<String, String>>) {
+        val radio = fakeRadio ?: return
+        val sends = radio.sends.toList()
+        assertEquals("numbers + texts handed to the radio", expected, sends.map { it.number to it.parts.joinToString("") })
+        sends.forEach { s ->
+            val text = s.parts.joinToString("")
+            assertEquals("parts for ${s.number}", divide(text), s.parts)
+            assertEquals("one SENT intent per part for ${s.number}", s.parts.size, s.sentIntents)
         }
+    }
+
+    private fun sentNotificationShown(id: Long): Boolean =
+            context.getSystemService(NotificationManager::class.java).activeNotifications
+                    .any { it.tag == "sent_$id" && it.packageName == context.packageName }
+
+    private fun assertNoSentNotification(id: Long) =
+            assertFalse("no sent/failed notification while still retrying", sentNotificationShown(id))
+
+    private fun assertSentNotificationPosted(id: Long) {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            Log.w(TAG, "Notifications disabled on this device, skipping failure-notification check")
+            return
+        }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!sentNotificationShown(id) && System.currentTimeMillis() < deadline) Thread.sleep(200)
+        assertTrue("a sent/failed notification must be posted after the last attempt", sentNotificationShown(id))
     }
 
     private fun smsManager(): SmsManager =
@@ -346,6 +490,7 @@ class SmsSendingTest {
 
     /** Every part of every hand-off got its SENT callback, and all were RESULT_OK. */
     private fun assertAllPartsSentOk() {
+        if (fakeRadio != null) assertTrue("FAKE RADIO MODE but no hand-offs recorded", handOffs.isNotEmpty())
         val expected = handOffs.sumOf { it.parts }
         val deadline = System.currentTimeMillis() + 15_000
         while (sentResults.size < expected && System.currentTimeMillis() < deadline) Thread.sleep(200)
@@ -370,6 +515,7 @@ class SmsSendingTest {
 
     /** Looks for our messages in the system sent box; asserts only when shell may read it. */
     private fun checkSentBox(expected: List<Pair<String, String>>) {
+        if (fakeRadio != null) return // nothing reaches the sent box without a modem
         val deadline = System.currentTimeMillis() + 15_000
         var out: String
         var missing: List<Pair<String, String>>
