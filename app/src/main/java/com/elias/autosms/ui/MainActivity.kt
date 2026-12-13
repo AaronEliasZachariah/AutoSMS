@@ -114,8 +114,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateReminderModeBanner()
-        // One-time Play In-App Review after the 3rd successful automated send.
-        ReviewPrompter.maybeLaunch(this)
+        // "A quick favour" review card after the 3rd successful automated send.
+        ReviewPrompter.maybeShow(this)
     }
 
     override fun onDestroy() {
@@ -135,10 +135,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean =
-            if (item.itemId == R.id.action_groups) {
-                startActivity(GroupsActivity.intent(this))
-                true
-            } else super.onOptionsItemSelected(item)
+            when (item.itemId) {
+                R.id.action_groups -> {
+                    startActivity(GroupsActivity.intent(this))
+                    true
+                }
+                R.id.action_rate -> {
+                    ReviewPrompter.openStoreListing(this)
+                    true
+                }
+                R.id.action_feedback -> {
+                    ReviewPrompter.sendFeedback(this)
+                    true
+                }
+                else -> super.onOptionsItemSelected(item)
+            }
 
     // Setup toolbar with menu
     private fun setupToolbar() {

@@ -13,9 +13,9 @@ android {
 
     defaultConfig {
         applicationId = "com.elias.autosms"
-        // 23 (Marshmallow) gives clean access to setAndAllowWhileIdle and the
-        // battery-optimisation settings screen without API guards.
-        minSdk = 23
+        // 24 (Nougat): required for Play's automatic app protection. Still gives
+        // setAndAllowWhileIdle and the battery-optimisation screen without API guards.
+        minSdk = 24
         targetSdk = 36
         versionCode = 11
         versionName = "1.9"
