@@ -6,4 +6,12 @@
         android:icon="@drawable/ic_group"
         android:title="@string/groups_menu"
         app:showAsAction="ifRoom|withText" />
+    <item
+        android:id="@+id/action_rate"
+        android:title="@string/menu_rate"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_feedback"
+        android:title="@string/menu_feedback"
+        app:showAsAction="never" />
 </menu>

@@ -3,7 +3,7 @@ package com.elias.autosms.utils
 import android.content.Context
 import androidx.core.content.edit
 
-/** Small app-wide flags (permission flow, review prompt). Not sensitive. */
+/** Small app-wide flags (permission flow, review card). Not sensitive. */
 object AppPrefs {
     private const val FILE = "autosms_prefs"
 
@@ -13,8 +13,8 @@ object AppPrefs {
     private const val KEY_SUCCESSFUL_SENDS = "successful_auto_sends"
     private const val KEY_REVIEW_PENDING = "review_pending"
     private const val KEY_REVIEW_DONE = "review_done"
-
-    const val REVIEW_AFTER_SENDS = 3
+    private const val KEY_REVIEW_TIMES_SHOWN = "review_times_shown"
+    private const val KEY_REVIEW_NEXT_AT = "review_next_prompt_at"
 
     private fun prefs(context: Context) =
             context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -29,29 +29,45 @@ object AppPrefs {
     fun isBatteryTipShown(context: Context) = prefs(context).getBoolean(KEY_BATTERY_TIP_SHOWN, false)
     fun setBatteryTipShown(context: Context) = prefs(context).edit { putBoolean(KEY_BATTERY_TIP_SHOWN, true) }
 
+    /** Review-card state; the rules live in [ReviewCardPolicy]. */
+    private class PrefsReviewStore(private val p: android.content.SharedPreferences) : ReviewStore {
+        override var successfulSends: Int
+            get() = p.getInt(KEY_SUCCESSFUL_SENDS, 0)
+            set(v) = p.edit { putInt(KEY_SUCCESSFUL_SENDS, v) }
+        override var pending: Boolean
+            get() = p.getBoolean(KEY_REVIEW_PENDING, false)
+            set(v) = p.edit { putBoolean(KEY_REVIEW_PENDING, v) }
+        // Users who already got the bare Play review flow (KEY_REVIEW_DONE) stay done.
+        override var done: Boolean
+            get() = p.getBoolean(KEY_REVIEW_DONE, false)
+            set(v) = p.edit { putBoolean(KEY_REVIEW_DONE, v) }
+        override var timesShown: Int
+            get() = p.getInt(KEY_REVIEW_TIMES_SHOWN, 0)
+            set(v) = p.edit { putInt(KEY_REVIEW_TIMES_SHOWN, v) }
+        override var nextPromptAt: Int
+            get() = p.getInt(KEY_REVIEW_NEXT_AT, ReviewCardPolicy.FIRST_PROMPT_AT)
+            set(v) = p.edit { putInt(KEY_REVIEW_NEXT_AT, v) }
+    }
+
+    private fun reviewPolicy(context: Context) = ReviewCardPolicy(PrefsReviewStore(prefs(context)))
+
     /**
      * Called by SmsWorker after each SMS that was actually sent automatically.
-     * On the 3rd one we flag a one-time review prompt; MainActivity shows it the
-     * next time the user is in the app (the Review API needs an Activity).
+     * On the 3rd one we flag the review card; MainActivity shows it the next
+     * time the user is in the app.
      */
     @Synchronized
-    fun recordSuccessfulSend(context: Context) {
-        val p = prefs(context)
-        if (p.getBoolean(KEY_REVIEW_DONE, false)) return
-        val count = p.getInt(KEY_SUCCESSFUL_SENDS, 0) + 1
-        p.edit {
-            putInt(KEY_SUCCESSFUL_SENDS, count)
-            if (count >= REVIEW_AFTER_SENDS) putBoolean(KEY_REVIEW_PENDING, true)
-        }
-    }
+    fun recordSuccessfulSend(context: Context) = reviewPolicy(context).onSuccessfulSend()
 
-    fun isReviewPending(context: Context): Boolean {
-        val p = prefs(context)
-        return p.getBoolean(KEY_REVIEW_PENDING, false) && !p.getBoolean(KEY_REVIEW_DONE, false)
-    }
+    @Synchronized
+    fun isReviewPending(context: Context): Boolean = reviewPolicy(context).shouldShow()
 
-    fun setReviewDone(context: Context) = prefs(context).edit {
-        putBoolean(KEY_REVIEW_DONE, true)
-        putBoolean(KEY_REVIEW_PENDING, false)
-    }
+    @Synchronized
+    fun onReviewCardShown(context: Context) = reviewPolicy(context).onShown()
+
+    @Synchronized
+    fun onReviewCardNotNow(context: Context) = reviewPolicy(context).onNotNow()
+
+    @Synchronized
+    fun onReviewCardAccepted(context: Context) = reviewPolicy(context).onLeaveReview()
 }

@@ -13,9 +13,9 @@ android {
 
     defaultConfig {
         applicationId = "com.elias.autosms"
-        // 23 (Marshmallow) gives clean access to setAndAllowWhileIdle and the
-        // battery-optimisation settings screen without API guards.
-        minSdk = 23
+        // 24 (Nougat): required for Play's automatic app protection. Still gives
+        // setAndAllowWhileIdle and the battery-optimisation screen without API guards.
+        minSdk = 24
         targetSdk = 36
         versionCode = 11
         versionName = "1.9"
@@ -101,9 +101,6 @@ dependencies {
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-
-    // Google Play In-App Review (talks to the Play Store app over IPC; no INTERNET permission needed)
-    implementation("com.google.android.play:review-ktx:2.0.2")
 
     // Testing
     testImplementation("junit:junit:4.13.2")
