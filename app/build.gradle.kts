@@ -102,9 +102,6 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
-    // Google Play In-App Review (talks to the Play Store app over IPC; no INTERNET permission needed)
-    implementation("com.google.android.play:review-ktx:2.0.2")
-
     // Testing
     testImplementation("junit:junit:4.13.2")
     // JVM-only SQLite + JSON for the Room migration test (no device needed)

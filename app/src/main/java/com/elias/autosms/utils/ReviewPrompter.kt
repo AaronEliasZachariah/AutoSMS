@@ -6,20 +6,20 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.util.Log
 import android.widget.Toast
 import androidx.core.net.toUri
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.elias.autosms.R
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.play.core.review.ReviewManagerFactory
 
 /**
  * "A quick favour" review card, shown after the 3rd successful automated send
  * (rules in [ReviewCardPolicy]). No opinion question or star pre-rating before the
- * review flow (Play policy), no gating, no incentive.
+ * review flow (Play policy), no gating, no incentive. "Leave a review" opens the
+ * Play Store listing rather than the In-App Review API (Play: no button-triggered API).
  */
 object ReviewPrompter {
-    private const val TAG = "ReviewPrompter"
     private const val FEEDBACK_EMAIL = "contact@aeliasz.com"
 
     fun maybeShow(activity: Activity) {
@@ -28,33 +28,39 @@ object ReviewPrompter {
         // Mark shown up front so a rotation / double resume can't show it twice.
         AppPrefs.onReviewCardShown(activity)
 
-        MaterialAlertDialogBuilder(activity)
-                .setTitle(R.string.review_card_title)
-                .setMessage(R.string.review_card_body)
-                .setPositiveButton(R.string.review_card_leave) { _, _ ->
-                    AppPrefs.onReviewCardAccepted(activity)
-                    launchInAppReview(activity)
-                }
-                .setNegativeButton(R.string.review_card_not_now) { _, _ ->
-                    AppPrefs.onReviewCardNotNow(activity)
-                }
-                // Back / tap outside counts as "Not now".
-                .setOnCancelListener { AppPrefs.onReviewCardNotNow(activity) }
-                .show()
-    }
+        var choiceMade = false
+        val dialog =
+                MaterialAlertDialogBuilder(activity)
+                        .setTitle(R.string.review_card_title)
+                        .setMessage(R.string.review_card_body)
+                        .setPositiveButton(R.string.review_card_leave) { _, _ ->
+                            choiceMade = true
+                            AppPrefs.onReviewCardAccepted(activity)
+                            // Play guidance: a button must not trigger the In-App Review API
+                            // (quota can make it silently do nothing); send users to the store.
+                            openStoreListing(activity)
+                        }
+                        .setNegativeButton(R.string.review_card_not_now) { _, _ ->
+                            choiceMade = true
+                            AppPrefs.onReviewCardNotNow(activity)
+                        }
+                        // Back, tap outside, or the activity going away (rotation) all count
+                        // as "Not now", so the one retry is kept.
+                        .setOnDismissListener {
+                            if (!choiceMade) AppPrefs.onReviewCardNotNow(activity)
+                        }
+                        .show()
 
-    /** Play In-App Review; falls back to the store listing if the flow can't be requested. */
-    private fun launchInAppReview(activity: Activity) {
-        val manager = ReviewManagerFactory.create(activity)
-        manager.requestReviewFlow().addOnCompleteListener { request ->
-            if (activity.isFinishing || activity.isDestroyed) return@addOnCompleteListener
-            if (request.isSuccessful) {
-                manager.launchReviewFlow(activity, request.result)
-            } else {
-                Log.w(TAG, "requestReviewFlow failed, opening store listing", request.exception)
-                openStoreListing(activity)
-            }
-        }
+        // Plain AlertDialogs aren't restored or closed with the activity: close it on
+        // destroy so the window isn't leaked across a rotation.
+        (activity as? LifecycleOwner)?.lifecycle?.addObserver(
+                object : DefaultLifecycleObserver {
+                    override fun onDestroy(owner: LifecycleOwner) {
+                        owner.lifecycle.removeObserver(this)
+                        if (dialog.isShowing) dialog.dismiss()
+                    }
+                }
+        )
     }
 
     /** Opens AutoSMS on the Play Store app, or on the web if no store app is installed. */
