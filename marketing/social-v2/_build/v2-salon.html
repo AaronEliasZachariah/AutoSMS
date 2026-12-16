@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="ugc.css"></head><body><div id="stage"></div>
+<script>const NAME='v2-salon';document.write('<script src="tl/'+NAME+'-'+(new URLSearchParams(location.search).get('v')||'a')+'.js"><\/script>')</script>
+<script src="common.js"></script><script src="ugc.js"></script>
+<script>
+talkScene(0,2,'salon',{k0:1.03,k1:1.13,ox:50,oy:30,seed:3});
+hookBox(VAR==='a'?'Hairdressers, stop losing <em>Saturdays</em> to no-shows 💇‍♀️':'If you run a salon and you\'re still <em>texting reminders by hand</em>… watch this',0.15,B(0).t1+.6,{y:250});
+tag('reminder the day before ✅',B(1).t0+.3,B(2).t0-.1,'left:150px;top:760px;background:#fff;color:#111;font-size:46px');
+tag('15 clients on a Friday?! 😵',B(2).t0+.2,B(2).t1+.2,'left:150px;top:760px;background:#FFE14A;color:#111;font-size:46px',{rot:2});
+phoneScene(3,4,{chips:['Emma'],msg:'Hi Emma! Reminder: your cut is tomorrow at 10am. See you then ✂️',date:'Fri, 18 Dec 2026',time:'5:00 PM',repeat:null,
+  card:{name:'Emma',num:'0400 000 031',time:'5:00 PM',msg:'Hi Emma! Reminder: your cut is tomorrow at 10am. See you then ✂️',freq:''},
+  arrow:{key:'save',at:'save',x:300,label:'tap save'}},
+  [[3,'pick','chips',-.1],[3,'write','msg'],[3,'choose','date'],[3,'five','time'],[4,'save','save',-.15]],{bg:'salon'});
+sentScene(5,'salon',{title:'Sent to Emma',text:'Hi Emma! Reminder: your cut is tomorrow at 10am. See you then ✂️',when:'5:00 PM'});
+talkScene(6,6,'salon',{k0:1.13,k1:1.04,ox:50,oy:40,seed:6});
+tag('free · no account · no ads',B(6).t0+.4,ENDT,'left:220px;top:300px;background:#fff;color:#111;font-size:46px',{rot:2});
+begin();window.render=render;
+</script></body></html>

@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="ugc.css"></head><body><div id="stage"></div>
+<script>const NAME='v8-list';document.write('<script src="tl/'+NAME+'-'+(new URLSearchParams(location.search).get('v')||'a')+'.js"><\/script>')</script>
+<script src="common.js"></script><script src="ugc.js"></script>
+<script>
+talkScene(0,0,'coach',{k0:1.2,k1:1.3,ox:35,oy:40,blur:18,dim:.5,seed:3});
+hookBox('Small business owners, <em>steal this</em>: 5 texts to schedule today ✅',0.15,B(0).t1+.5,{y:250});
+const SN=scene(1,5,{bg:'#000'});const pbg=photo(SN.root,'coach',{blur:24,dim:.55,k0:1.2,k1:1.3});
+const IT=[['Appointment reminders','day before the booking'],['Weekly shift reminders','for the team · repeats weekly'],['Payment reminders','1st of the month · repeats monthly'],['On-my-way texts','for tomorrow\'s jobs'],['Monday check-in','to regulars · repeats weekly']];
+const NC=notesCard(SN.root,{x:60,y:260,w:900,title:'5 texts to schedule today ✅',items:IT,times:[1,2,3,4,5].map(i=>B(i).t0-SN.t0+.15)});
+SN.upd=(tl)=>{pbg.upd(tl,SN.t1-SN.t0);NC.upd(tl)};capY(SN.t0,1400);
+[1,2,3,4,5].forEach(i=>sfx(B(i).t0+.5,'ding',.5));
+listScene(6,6,[{name:'Team (Sam, Lee, Jo)',num:'0400 000 022, 0400 000 023, 0400 000 024',time:'6:00 PM',msg:'Reminder: shift starts 7am tomorrow',freq:'Weekly'},{name:'Priya (Unit 3)',num:'0400 000 061',time:'9:00 AM',msg:'Friendly reminder: rent is due today. Thank you!',freq:'Monthly'},{name:'Regulars (Jess, Tom)',num:'0400 000 071, 0400 000 072',time:'8:00 AM',msg:'Morning! Ready for today\'s session? 💪',freq:'Weekly'}],{bg:'coach'});
+begin();window.render=render;
+</script></body></html>

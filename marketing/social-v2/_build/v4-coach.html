@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="ugc.css"></head><body><div id="stage"></div>
+<script>const NAME='v4-coach';document.write('<script src="tl/'+NAME+'-'+(new URLSearchParams(location.search).get('v')||'a')+'.js"><\/script>')</script>
+<script src="common.js"></script><script src="ugc.js"></script>
+<script>
+talkScene(0,0,'coach',{k0:1.03,k1:1.1,ox:35,oy:35,seed:8});
+hookBox('How I\'d get <em>15 kids</em> to training without chasing parents ⚽',0.15,B(0).t1+.4,{y:250});
+const PN=Array.from({length:15},(_,i)=>'Parent '+(i+1));
+chaosScene(1,1,PN,'Training Sat 9am ⚽ bring water!');
+phoneScene(2,3,{chips:['Parent 1','Parent 2','Parent 3'],msg:'Training Sat 9am ⚽ Bring water and boots!',date:'Fri, 18 Dec 2026',time:'6:00 PM',repeat:'Weekly',
+  card:{name:'Parent 1, Parent 2 +13',num:'0400 000 051, 0400 000 052, 0400 000 053',time:'6:00 PM',msg:'Training Sat 9am ⚽ Bring water and boots!',freq:'Weekly'},
+  arrow:{key:'rsw',at:'repeat',x:300,label:'repeat: weekly'}},
+  [[2,'add','chips',-.1],[2,'write','msg'],[3,'repeat','repeat',-.3],[3,'weekly','pick'],[3,'save','save',-.1]],{bg:'coach',tail:.6});
+splitScene(4,PN,'Training Sat 9am ⚽ bring water!',{title:'Sent to Parent 1, Parent 2 +13',text:'Training Sat 9am ⚽ Bring water and boots!',when:'6:00 PM'});
+talkScene(5,5,'coach',{k0:1.1,k1:1.03,ox:35,oy:40,seed:9});
+tag('free · no account · no ads',B(5).t0+.7,ENDT,'left:200px;top:300px;background:#fff;color:#111;font-size:46px',{rot:2});
+begin();window.render=render;
+</script></body></html>

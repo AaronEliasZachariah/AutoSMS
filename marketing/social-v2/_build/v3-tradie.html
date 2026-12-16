@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="ugc.css"></head><body><div id="stage"></div>
+<script>const NAME='v3-tradie';document.write('<script src="tl/'+NAME+'-'+(new URLSearchParams(location.search).get('v')||'a')+'.js"><\/script>')</script>
+<script src="common.js"></script><script src="ugc.js"></script>
+<script>
+talkScene(0,1,'tradie',{k0:1.04,k1:1.14,ox:55,oy:35,seed:4});
+hookBox('Tradie tip: <em>schedule</em> the “on my way” text the night before 🔧',0.15,B(0).t1+.5,{y:250});
+tag('customers hate waiting 😤',B(1).t0+.4,B(1).t1,'left:200px;top:780px;background:#FFE14A;color:#111;font-size:46px');
+phoneScene(2,2,{chips:['Sam (Bathroom)'],msg:'Morning Sam, on my way. See you at 8am 🔧',date:'Thu, 17 Dec 2026',time:'7:00 AM',repeat:null,
+  card:{name:'Sam (Bathroom)',num:'0400 000 041',time:'7:00 AM',msg:'Morning Sam, on my way. See you at 8am 🔧',freq:''},
+  arrow:{key:'save',at:'save',x:300,label:'tap save'}},
+  [[2,'pick','chips',-.1],[2,'write','msg'],[2,'choose','time'],[2,'save','save',-.15]],{bg:'tradie',tail:.8});
+sentScene(3,'tradie',{title:'Sent to Sam (Bathroom)',text:'Morning Sam, on my way. See you at 8am 🔧',when:'7:00 AM'});
+talkScene(4,5,'tradie',{k0:1.14,k1:1.04,ox:50,oy:40,seed:7});
+tag('you look organised 👌',B(4).t0+.4,B(5).t0,'left:200px;top:300px;background:#fff;color:#111;font-size:46px',{rot:2});
+tag('free · no account · no ads',B(5).t0+.2,ENDT,'left:200px;top:300px;background:#fff;color:#111;font-size:46px',{rot:-2});
+begin();window.render=render;
+</script></body></html>

@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="ugc.css"></head><body><div id="stage"></div>
+<script>const NAME='v1-tutor';document.write('<script src="tl/'+NAME+'-'+(new URLSearchParams(location.search).get('v')||'a')+'.js"><\/script>')</script>
+<script src="common.js"></script><script src="ugc.js"></script>
+<script>
+/* talk 0-2 */
+const S0=talkScene(0,2,'tutor',{k0:1.03,k1:1.14,ox:70,oy:35,seed:2});
+hookBox(VAR==='a'?'POV: you <em>tutor 12 students</em> and never text a lesson reminder again':'If you tutor more than 5 kids, <em>stop</em> texting reminders by hand',0.15,B(0).t1+.5,{y:250});
+tag('copy ▸ paste ▸ send ×12 😩',B(1).t0+.2,B(2).t0-.1,'left:110px;top:760px;background:#FFE14A;color:#111;font-size:44px');
+tag('there\'s an easier way 👀',B(2).t0+.1,B(2).t1+.1,'left:140px;top:760px;background:#fff;color:#111;font-size:46px',{rot:2});
+/* phone 3-4 */
+const PF=phoneScene(3,4,{chips:['Mia','Noah','Ava'],msg:'Hi! Lesson tomorrow 4pm. See you then 📚',date:'Sun, 20 Dec 2026',time:'5:00 PM',repeat:'Weekly',
+  card:{name:'Mia, Noah, Ava',num:'0400 000 011, 0400 000 012, 0400 000 013',time:'5:00 PM',msg:'Hi! Lesson tomorrow 4pm. See you then 📚',freq:'Weekly'},
+  arrow:{key:'rsw',at:'repeat',x:300,label:'repeat: weekly'}},
+  [[3,'pick','chips',-.1],[3,'write','msg'],[3,'choose','date'],[4,'tap','repeat',-.4],[4,'weekly','pick'],[4,'save','save',-.1]],{bg:'tutor'});
+tag('+ 9 more students 👇',B(3).t0+.2,B(3).t0+2.3,'left:130px;top:1380px;background:#fff;color:#111;font-size:40px;z-index:5');
+/* sent 5 */
+sentScene(5,'tutor',{title:'Sent to Mia, Noah, Ava',text:'Hi! Lesson tomorrow 4pm. See you then 📚',when:'5:00 PM'});
+/* outro 6 */
+talkScene(6,6,'tutor',{k0:1.14,k1:1.05,ox:60,oy:40,seed:5,cy:1130});
+tag('free · no account · no ads',B(6).t0+.9,ENDT,'left:200px;top:300px;background:#fff;color:#111;font-size:46px',{rot:2});
+begin();
+window.render=render;
+</script></body></html>

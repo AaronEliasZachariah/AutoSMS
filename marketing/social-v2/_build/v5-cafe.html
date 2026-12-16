@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="ugc.css"></head><body><div id="stage"></div>
+<script>const NAME='v5-cafe';document.write('<script src="tl/'+NAME+'-'+(new URLSearchParams(location.search).get('v')||'a')+'.js"><\/script>')</script>
+<script src="common.js"></script><script src="ugc.js"></script>
+<script>
+talkScene(0,0,'landlord',{k0:1.04,k1:1.12,ox:55,oy:35,seed:2});
+hookBox('Things my phone texts for me <em>before I open</em> the cafe ☕',0.15,edge(1)-.08,{y:250});
+const nb=el('<div style="position:absolute;inset:0"></div>',camL);nb.remove();
+const SN=scene(1,3,{bg:'#000'});const pbg=photo(SN.root,'landlord',{blur:24,dim:.55,k0:1.2,k1:1.3});
+const NC=notesCard(SN.root,{x:80,y:300,w:840,title:'Before I open ☕',items:[['Supplier order','Mon 6:00 AM · repeats weekly'],['Roster reminder','Sun 6:00 PM · repeats weekly'],['Payday heads-up','Fri 9:00 AM · repeats weekly']],times:[B(1).t0-SN.t0+.2,B(2).t0-SN.t0+.2,B(3).t0-SN.t0+.2]});
+SN.upd=(tl)=>{pbg.upd(tl,SN.t1-SN.t0);NC.upd(tl)};capY(SN.t0,1300);
+[1,2,3].forEach(i=>sfx(B(i).t0+.5,'ding',.5));
+listScene(4,4,[{name:'Supplier',num:'0400 000 021',time:'6:00 AM',msg:'Hi! Usual order please: milk x4, beans x2. Thanks!',freq:'Weekly'},{name:'Team (Sam, Lee, Jo)',num:'0400 000 022, 0400 000 023, 0400 000 024',time:'6:00 PM',msg:'Roster is up! Check your shifts for this week.',freq:'Weekly'},{name:'Team (Sam, Lee, Jo)',num:'0400 000 022, 0400 000 023, 0400 000 024',time:'9:00 AM',msg:'Payday today 🎉 Thanks for a great week!',freq:'Weekly'}],{bg:'landlord',notif:{title:'Sent to Supplier',text:'Hi! Usual order please: milk x4, beans x2. Thanks!',when:'6:00 AM',width:380}});
+talkScene(5,5,'landlord',{k0:1.12,k1:1.03,ox:55,oy:40,seed:5});
+tag('free · no account · no ads',B(5).t0+1.2,ENDT,'left:200px;top:300px;background:#fff;color:#111;font-size:46px',{rot:2});
+begin();window.render=render;
+</script></body></html>

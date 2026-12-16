@@ -1,0 +1,22 @@
+@font-face{font-family:"Inter";src:url("file:///workspace/tools/fonts/Inter[opsz,wght].ttf");font-weight:100 900;}
+html,body{background:#000}
+#stage{background:#111}
+.scene{position:absolute;inset:0;overflow:hidden}
+.ucap{position:absolute;left:70px;width:840px;text-align:center;font-family:"Inter","Emo",sans-serif;font-weight:900;color:#fff;font-size:78px;line-height:1.08;
+  -webkit-text-stroke:15px #000;paint-order:stroke fill;letter-spacing:-.01em;pointer-events:none;text-shadow:0 6px 0 rgba(0,0,0,.45);display:none}
+.ucap span{display:inline-block;white-space:pre;margin-right:.1em}
+.hookbox{position:absolute;left:70px;width:800px;background:#fff;color:#111;border-radius:30px;padding:26px 34px;font-family:"Inter","Emo",sans-serif;font-weight:800;font-size:58px;line-height:1.14;letter-spacing:-.02em;
+  box-shadow:0 10px 30px rgba(0,0,0,.35);display:none;text-align:left}
+.hookbox em{font-style:normal;background:#FFE14A;padding:0 .12em;border-radius:.2em}
+.tag{position:absolute;font-family:"Inter","Emo",sans-serif;font-weight:900;border-radius:22px;padding:14px 26px;white-space:nowrap;display:none;box-shadow:0 8px 20px rgba(0,0,0,.3)}
+.notes{position:absolute;background:#FFFEF9;border-radius:36px;box-shadow:0 24px 60px rgba(0,0,0,.45);font-family:"Inter","Emo",sans-serif;color:#1a1a1a;overflow:hidden}
+.notes .bar{height:92px;background:#FFF3C4;display:flex;align-items:center;padding:0 34px;font-weight:700;font-size:34px;color:#B8860B;justify-content:space-between}
+.notes h2{font-size:68px;font-weight:900;letter-spacing:-.02em;padding:30px 36px 8px;line-height:1.08}
+.notes .it{display:flex;align-items:center;gap:22px;padding:14px 36px;font-size:54px;font-weight:700;letter-spacing:-.015em;line-height:1.12}
+.notes .it small{display:block;font-size:34px;font-weight:600;color:#8a8a92;letter-spacing:0;margin-top:4px}
+.notes .ck{flex:none;width:70px;height:70px;border-radius:50%;border:5px solid #E0B000;display:flex;align-items:center;justify-content:center;color:#fff}
+.notes .ck svg{width:44px;height:44px}
+.chatbg{background:#F3F1F9}
+.bubm{position:absolute;max-width:270px;padding:10px 15px;border-radius:18px;font-size:17px;line-height:22px;font-family:"RobotoApp","Emo",sans-serif}
+.bubm.me{background:#5B5BD6;color:#fff;border-bottom-right-radius:5px}
+.bubm.them{background:#E3E1EC;color:#1B1B1F;border-bottom-left-radius:5px}
