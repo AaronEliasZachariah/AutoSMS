@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body><div id="stage"></div>
+<script src="common.js"></script><script>
+const st=fitStage(1500,1000);st.className='bg-light';
+const p1=makePhone(st),p2=makePhone(st);
+const add=buildAdd(p1.app);const main=buildMain(p2.app,[DATA.mum,DATA.land,DATA.team].map(x=>({...x})));
+main.upd({p:[1,1,1]});
+add.upd({scroll:0,chips:[{n:'Mum',p:1}],msgText:'Happy birthday Mum 🎂 Love you!',msgFocus:true,caretOn:true,dateText:'Fri, 12 Mar 2027'});
+p1.place(40,60,.95);p2.place(500,60,.95);
+const p3=makePhone(st);const add3=buildAdd(p3.app);add3.upd({scroll:add3.pos('c3')-20,repeat:1,fq:1,freq:'Yearly',chips:[{n:'Mum',p:1}],msgText:'x'});p3.place(960,60,.95);
+window.__ready=whenReady();window.__render=t=>{};
+</script></body></html>

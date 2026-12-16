@@ -1,0 +1,68 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body><div id="stage"></div>
+<script src="common.js"></script><script>
+const q=new URLSearchParams(location.search);const FMT=q.get('s'),V=q.get('v');
+const SZ={land:[1200,628],sq:[1200,1200],port:[1200,1500]}[FMT];const [W,H]=SZ;const st=fitStage(W,H);
+const CFG={
+ 'land-a':{k:'photo',p:'birthday',h:'Never forget a birthday *text* again'},
+ 'land-b':{k:'ui',scr:'add',h:'Set it once. *It sends itself.*'},
+ 'land-c':{k:'photo',p:'gym',h:'Weekly reminders on *autopilot*'},
+ 'sq-a':{k:'ui',scr:'main',h:'Schedule texts that *send themselves*'},
+ 'sq-b':{k:'photo',p:'birthday',h:'Never forget a birthday *text* again'},
+ 'sq-c':{k:'photo',p:'cafe',h:'Weekly reminders on *autopilot*'},
+ 'port-a':{k:'photo',p:'cafe',h:'Set it once. *It sends itself.*'},
+ 'port-b':{k:'ui',scr:'main',h:'Schedule texts that *send themselves*'},
+ 'port-c':{k:'photo',p:'birthday',h:'Never forget a birthday *text* again'}}[FMT+'-'+V];
+const LS=FMT==='land';
+const PH={birthday:{img:'life-birthday',n:['Sent to Mum','Happy birthday Mum 🎂 Love you!'],pos:'50% 30%'},
+  cafe:{img:'life-cafe-owner',n:['Sent to Alex, Priya, Jordan','Reminder: shift starts 7am tomorrow'],pos:'50% 25%'},
+  gym:{img:'life-team-manager',n:['Sent to Alex, Priya, Jordan','Reminder: shift starts 7am tomorrow'],pos:'70% 50%'}};
+const hs=(t)=>t.replace(/\*(.+?)\*/g,'<span class="hl">$1</span>');
+const fs=LS?62:(FMT==='sq'?88:98);
+function lockup(parent,css,dark=true){
+  return el(`<div class="abs" style="${css};display:flex;align-items:center;gap:${LS?14:20}px"><img src="img/icon.png" style="width:${LS?56:84}px;height:${LS?56:84}px;border-radius:22%;box-shadow:0 6px 16px rgba(20,18,63,.3)"><div><div style="font-weight:800;font-size:${LS?28:40}px;letter-spacing:-.02em;color:${dark?'#14123F':'#fff'}">AutoSMS</div><div style="font-weight:700;font-size:${LS?18:26}px;color:${dark?'#46464F':'rgba(255,255,255,.9)'}">Free · No ads · No account</div></div></div>`,parent);
+}
+function addNotif(parent,n,x,y,s){const e=notif(parent,{title:n[0],text:n[1],width:380});e.style.transform=`translate(${x}px,${y}px) scale(${s})`;
+  const h=e.offsetHeight*s;const pl=el(`<div class="abs" style="left:0;top:0">${sentPill(LS?24:36)}</div>`,parent);
+  pl.style.transform=`translate(${x+380*s-(LS?190:290)}px,${y+h-(LS?12:18)}px)`;return {h}}
+if(CFG.k==='photo'){
+  const P=PH[CFG.p];
+  const bg=el(`<div class="fill" style="background:#fff"></div>`,st);
+  let imgBox;
+  if(LS){
+    const full=CFG.p==='gym';
+    imgBox=el(`<div class="abs" style="left:${full?0:470}px;top:0;width:${full?1200:730}px;height:628px;overflow:hidden"><img src="img/${P.img}.jpg" style="width:100%;height:100%;object-fit:cover;object-position:${P.pos}"></div>`,bg);
+    el(`<div class="abs" style="left:0;top:0;width:${full?940:560}px;height:628px;background:linear-gradient(90deg,#fff 0%,rgba(255,255,255,.97) ${full?'62%':'60%'},rgba(255,255,255,0) 100%)"></div>`,bg);
+    const h=el(`<div class="abs h" style="left:60px;top:70px;width:${full?620:440}px;font-size:${fs}px;line-height:1.04">${hs(CFG.h)}</div>`,bg);
+    lockup(bg,'left:60px;bottom:52px');
+    const nx=full?60:340, ny=full?330:70;
+    // notification placed bottom/right so face stays clear
+    if(full)addNotif(bg,P.n,60,300,1.3);else addNotif(bg,P.n,300,380,1.25);
+  }else{
+    const ph=FMT==='sq'?840:1050;
+    el(`<div class="abs" style="left:0;top:0;width:${W}px;height:${ph+120}px;overflow:hidden"><img src="img/${P.img}.jpg" style="width:100%;height:100%;object-fit:cover;object-position:${P.pos==='70% 50%'?'60% 50%':P.pos}"></div>`,bg);
+    el(`<div class="abs" style="left:0;top:${ph-260}px;width:${W}px;height:${H-ph+260}px;background:linear-gradient(180deg,rgba(255,255,255,0) 0%,#fff 38%)"></div>`,bg);
+    el(`<div class="abs h" style="left:70px;top:${ph-40}px;width:${W-140}px;font-size:${fs}px;line-height:1.03">${hs(CFG.h)}</div>`,bg);
+    lockup(bg,`left:70px;bottom:${FMT==='sq'?50:64}px`);
+    addNotif(bg,P.n,(W-380*2.1)/2,FMT==='sq'?50:70,2.1);
+  }
+}else{
+  const bg=el(`<div class="fill bg-light"></div>`,st);
+  const ph=makePhone(bg);
+  let scr;
+  if(CFG.scr==='add'){scr=buildAdd(ph.app);scr.upd({chips:[{n:'Mum',p:1}],msgText:'Happy birthday Mum 🎂 Love you!',msgFocus:false,dateText:'Fri, 12 Mar 2027',repeat:1,fq:0,freq:'Yearly'});}
+  else{scr=buildMain(ph.app,[{...DATA.mum},{...DATA.land},{...DATA.team}]);scr.upd({p:[1,1,1]})}
+  if(LS){
+    el(`<div class="abs h" style="left:60px;top:90px;width:560px;font-size:${fs+4}px;line-height:1.04">${hs(CFG.h)}</div>`,bg);
+    lockup(bg,'left:60px;bottom:52px');
+    ph.place(740,60,1.2,0);
+    addNotif(bg,['Sent to Mum','Happy birthday Mum 🎂 Love you!'],440,340,1.25);
+  }else{
+    el(`<div class="abs h" style="left:60px;top:${FMT==='sq'?70:90}px;width:${W-120}px;font-size:${fs}px;line-height:1.03;text-align:center">${hs(CFG.h)}</div>`,bg);
+    const s=FMT==='sq'?1.55:1.9;
+    ph.place((W-410*s)/2,FMT==='sq'?420:560,s,0);
+    addNotif(bg,['Sent to Mum','Happy birthday Mum 🎂 Love you!'],FMT==='sq'?120:150,FMT==='sq'?330:420,FMT==='sq'?2.0:2.1);
+    const lk=lockup(bg,`left:50%;transform:translateX(-50%);bottom:${FMT==='sq'?36:40}px;background:#fff;padding:14px 28px;border-radius:24px;box-shadow:0 8px 24px rgba(20,18,63,.2)`);lk.style.zIndex=5;
+  }
+}
+window.__ready=whenReady();window.__render=()=>{};
+</script></body></html>

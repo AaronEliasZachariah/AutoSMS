@@ -1,0 +1,93 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="sk.css"></head><body><div id="stage"></div>
+<script src="common.js"></script><script src="sk.js"></script>
+<script>
+const DUR=15.2;window.DUR=DUR;
+function fish(parent,{col='#ff9a1f',hat=false,sc=1}={}){
+  const r=el(`<div style="position:absolute;left:0;top:0;width:0;height:0"><svg width="420" height="320" viewBox="-210 -160 420 320" style="position:absolute;left:-210px;top:-160px;overflow:visible">
+   <g class="tail"><path d="M-70 0 L-165 -62 Q-140 0 -165 62Z" fill="${col}" stroke="${INK}" stroke-width="7" stroke-linejoin="round"/></g>
+   <path d="M-30 -52 Q0 -110 50 -52Z" fill="${col}" stroke="${INK}" stroke-width="7" stroke-linejoin="round"/>
+   <ellipse rx="100" ry="68" fill="${col}" stroke="${INK}" stroke-width="7"/>
+   <path d="M-20 -40 q16 20 0 40 M10 -44 q16 24 0 48 M40 -36 q14 18 0 36" stroke="rgba(255,255,255,.45)" stroke-width="6" fill="none" stroke-linecap="round"/>
+   <path d="M-10 30 Q-50 60 -20 70 Q0 55 10 30Z" fill="${col}" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+   <g class="eye"></g><g class="mouth"></g>${hat?`<g transform="translate(40 -66) rotate(14)"><path d="M-26 0 L0 -90 L26 0Z" fill="#ffd23f" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/><circle cy="-92" r="11" fill="#ff5470" stroke="${INK}" stroke-width="5"/></g>`:''}
+  </svg></div>`,parent);
+  const tail=r.querySelector('.tail'),eye=r.querySelector('.eye'),mo=r.querySelector('.mouth');
+  return {root:r,set({x=0,y=0,flip=1,s=1,t=0,rot=0,look=[0,0],mouth='flat',wide=1,vis=1}){
+    r.style.display=vis?'block':'none';
+    r.style.transform=`translate(${x}px,${y}px) rotate(${rot}deg) scale(${flip*s*sc},${s*sc})`;
+    tail.setAttribute('transform',`rotate(${Math.sin(t*14)*16} -70 0)`);
+    const bl=(((t*1000)%2300)<120)?.15:1;
+    eye.innerHTML=`<ellipse cx="62" cy="-14" rx="${26*wide}" ry="${30*wide*bl}" fill="#fff" stroke="${INK}" stroke-width="6"/><circle cx="${62+look[0]*10}" cy="${-14+look[1]*10}" r="${11*wide}" fill="${INK}"/>`;
+    mo.innerHTML=mouth==='o'?`<ellipse cx="96" cy="14" rx="9" ry="13" fill="#4a1022" stroke="${INK}" stroke-width="5"/>`:mouth==='smile'?`<path d="M80 20 Q94 36 106 14" stroke="${INK}" stroke-width="6" fill="none" stroke-linecap="round"/>`:`<path d="M84 20 L104 20" stroke="${INK}" stroke-width="6" stroke-linecap="round"/>`;
+  }};
+}
+function bowl(parent,top=520){
+  const b=el(`<div style="position:absolute;left:110px;top:${top}px;width:860px;height:860px"><div style="position:absolute;inset:0;border-radius:50%;overflow:hidden;background:linear-gradient(180deg,#bff1ff,#4fc3f7);border:12px solid rgba(255,255,255,.9);box-shadow:0 20px 50px rgba(0,0,0,.25)"><div class="gv" style="position:absolute;left:0;right:0;bottom:0;height:130px;background:#e6c28a"></div><div class="in" style="position:absolute;inset:0"></div></div></div>`,parent);
+  const inn=b.querySelector('.in');
+  el(`<div class="emo" style="position:absolute;left:560px;top:560px;font-size:170px;line-height:1">🏰</div>`,inn);
+  el(`<div class="emo" style="position:absolute;left:90px;top:620px;font-size:130px;line-height:1">🌿</div>`,inn);
+  const bubs=[...Array(8)].map((_,i)=>el(`<div style="position:absolute;width:${18+i%3*10}px;height:${18+i%3*10}px;border-radius:50%;border:4px solid rgba(255,255,255,.8)"></div>`,inn));
+  return {el:b,inn,upd(t){bubs.forEach((e,i)=>{const u=((t*.25+i*.13)%1);e.style.left=(120+i*85+Math.sin(u*9+i)*20)+'px';e.style.top=(700-u*700)+'px'})}};
+}
+const BX=110,BY=520; // bowl origin; fish coordinates in stage space
+/* S1 hook 0-2.5 */
+const S1=scene(0,2.5,{bg:bgDots('#ff7ac8','rgba(255,255,255,.18)',70)});
+const bw1=bowl(S1.root,620);const G1=fish(bw1.inn,{sc:1.2});
+const th1=bub(S1.root,'Must remember to text the group about—',{x:90,y:470,w:760,size:56,tail:'b',tx:420});
+const th2=bub(S1.root,'oh. a castle. 🏰',{x:240,y:470,w:560,size:68,cls:'dark',tail:'b',tx:300});
+S1.upd=(t)=>{bw1.upd(t);
+  const u=t<1.4?t/1.4:0;G1.set({x:lerpc(200,640,u),y:500+Math.sin(t*4)*20,t,flip:1,mouth:t<1.4?'flat':'o',look:t<1.4?[0,-.3]:[.8,.4],wide:t<1.4?1:1.15,s:1.2});
+  if(t>=1.4)G1.set({x:640,y:500+Math.sin(t*4)*20,t,mouth:'o',look:[.8,.4],wide:1.15,s:1.2});
+  bubShow(th1,t,.15,1.4);bubShow(th2,t,1.5);
+};
+cap(0,2.5,'GOLDFISH MEMORY:|*3 SECONDS*',{y:140,size:78});
+sfx(0,'pop',1);sfx(.15,'pop',.6);sfx(1.4,'gasp',.7);sfx(1.5,'bonk',.8);music(0,2.5,'bounce',.8);
+/* S2 laps 2.5-7.6 */
+const S2=scene(2.5,7.6,{bg:bgDots('#ff7ac8','rgba(255,255,255,.18)',70),pin:.06});
+const bw2=bowl(S2.root,620);const G2=fish(bw2.inn,{sc:1.2});
+const ring=el(`<div style="position:absolute;left:40px;top:430px;width:240px;height:240px"><svg viewBox="-60 -60 120 120" width="240" height="240"><circle r="48" fill="#fff" stroke="${INK}" stroke-width="6"/><path class="arc" fill="none" stroke="#ff3b5c" stroke-width="14" stroke-linecap="round"/><text class="n" text-anchor="middle" y="14" font-family="Inter" font-weight="900" font-size="46" fill="${INK}">3</text></svg></div>`,S2.root);
+const arc2=ring.querySelector('.arc'),nn=ring.querySelector('.n');
+const thoughts=['Plan: text the group','Plan: text the group','Plan: text the group'];
+const tb=bub(S2.root,'Plan: text the group!',{x:300,y:470,w:700,size:56,tail:'b',tx:300});
+const tb2=bub(S2.root,'…what was I doing?',{x:300,y:470,w:700,size:56,cls:'dark',tail:'b',tx:300});
+const score=el(`<div class="card2" style="left:230px;top:1500px;width:620px;padding:16px;font-size:50px;text-align:center;background:#fff">Plans remembered: <span class="sc" style="color:#ff3b5c">0</span></div>`,S2.root);
+S2.upd=(tl,t)=>{bw2.upd(t);
+  const lap=Math.min(2,Math.floor(tl/1.7)),u=(tl-lap*1.7)/1.7;
+  const dir=lap%2===0?1:-1;
+  const x=dir===1?lerpc(150,640,Math.min(1,u*1.25)):lerpc(680,230,Math.min(1,u*1.25));
+  const reset=u>.8;
+  G2.set({x:x-0,y:520+Math.sin(t*4)*24,t,flip:dir,mouth:reset?'o':'flat',look:reset?[.6,.5]:[0,-.3],wide:reset?1.2:1,s:1.2});
+  const rem=Math.max(0,3-u*3.0);const a=(1-u)*Math.PI*2;
+  arc2.setAttribute('d',u>=.999?'':`M0 -48 A48 48 0 ${1-u>.5?1:0} 1 ${Math.sin(a)*48} ${-Math.cos(a)*48}`);nn.textContent=Math.ceil(rem||0.01);
+  bubShow(tb,tl-lap*1.7,.05,1.35);bubShow(tb2,tl-lap*1.7,1.4,1.7);
+  
+};
+cap(2.5,4.2,'LAP *1*:|HAS A PLAN. FORGETS IT.',{y:140,size:62});cap(4.2,5.9,'LAP *2*:|SAME PLAN. SAME FATE.',{y:140,size:62});cap(5.9,7.6,'LAP *3*:|…WHAT PLAN?',{y:140,size:62});
+sfx(2.5,'whoosh',.4);for(let i=0;i<3;i++){sfx(2.5+i*1.7+.1,'pop',.8);sfx(2.5+i*1.7+1.4,'bonk',.7);sfx(2.5+i*1.7+1.4,'gasp',.4)}
+/* S3 reminder 7.6-11.6 */
+const S3=scene(7.6,11.6,{bg:bgDots('#5B5BD6','rgba(255,255,255,.12)',70),pin:.07});
+const bw3=bowl(S3.root,620);const G3=fish(bw3.inn,{sc:1.2});
+const others=[['#6fd36f',130,640],['#ff6f91',280,560],['#7fb2ff',520,600],['#ffd23f',620,700]].map(([c,x,y])=>fish(bw3.inn,{col:c,hat:true,sc:.9}));
+const n3=notif(S3.root,{title:'Fish Club tonight 7pm 🐟',text:'Weekly meeting. Bring snacks.',when:'now',width:380});
+const g3=bub(S3.root,'…oh YEAH!',{x:40,y:1380,w:330,size:56,tail:null});
+const o3=bub(S3.root,'This is meeting #52.',{x:390,y:1380,w:560,size:52,cls:'dark',tail:null});
+S3.upd=(tl,t)=>{bw3.upd(t);
+  const p=PB(tl,.1,.5);n3.style.transform=`translate(${(1080-380*2.3)/2-80}px,${lerpc(-300,330,p)}px) scale(2.3)`;n3.style.opacity=clamp(p*3);
+  G3.set({x:430,y:520+Math.sin(t*4)*16,t,mouth:tl>.9?'smile':'o',look:[0,-.4],wide:tl>.9?1.1:1.2,s:1.2,rot:tl>.9?Math.sin(t*20)*6:0});
+  others.forEach((f,i)=>{const p2=PO(tl,1.0+i*.15,1.6+i*.15);f.set({x:lerpc(i%2?1000:-100,[170,320,560,660][i],p2),y:[470,640,380,660][i]+Math.sin(t*4+i)*14,t:t+i,flip:i%2?-1:1,mouth:'smile',s:.9,look:[0,0]})});
+  bubShow(g3,tl,.9);bubShow(o3,tl,2.2);g3.style.top='1380px';o3.style.top='1380px';
+};
+cap(7.6,9.4,'AUTOSMS: *WEEKLY REMINDER*',{y:140,size:80});
+cap(9.4,11.6,'GARY: *52* MEETINGS ATTENDED.|REMEMBERED: ^0^.',{y:140,size:62});
+sfx(7.6,'whoosh',.5);sfx(7.8,'ding',1);sfx(8.5,'boing',.7);sfx(8.7,'pop',.8);sfx(8.85,'pop',.8);sfx(9.0,'pop',.8);sfx(9.15,'pop',.8);sfx(9.8,'bonk',.7);sfx(9.8,'cheer',.5);
+music(7.6,13.3,'bounce',1);
+/* S4 UI 11.6-13.3 */
+const S4=scene(11.6,13.3,{bg:bgDots('#5B5BD6','rgba(255,255,255,.12)'),pin:.07});
+const ph=makePhone(S4.root);
+const main=buildMain(ph.app,[{name:'Gary, Bob +2',num:'0400 000 021, 0400 000 022, 0400 000 023',time:'7:00 PM',msg:'Fish Club tonight 7pm 🐟',freq:'Weekly'},{...DATA.land},{...DATA.mum}]);
+S4.upd=(tl,t)=>{ph.place(190,360,1.5,0);main.upd({p:[1,1,1]})};
+cap(11.6,13.3,'SET IT ONCE.|*REPEATS WEEKLY.*',{y:140,size:90});
+sfx(11.6,'zoom',.6);sfx(12.1,'pop',.8);
+endTag(13.3,1.9);
+window.__ready=whenReady();window.render=render;
+</script>

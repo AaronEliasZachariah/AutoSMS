@@ -1,0 +1,132 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body><div id="stage"></div>
+<script src="common.js"></script><script>
+const W=1080,H=1920,DUR=15;const st=fitStage(W,H);
+
+/* ===== Scene A: hook ===== */
+const A=el(`<div class="fill bg-light"></div>`,st);
+el(`<div class="blob" style="width:900px;height:900px;right:-380px;top:-200px;background:radial-gradient(circle,rgba(122,108,242,.30),transparent 65%)"></div>`,A);
+const hA=el(`<div class="abs h" style="left:70px;top:190px;width:940px;font-size:132px;line-height:1.0"></div>`,A);
+kin(hA,'You forgot | their birthday. | *Again.*');
+const cal=el(`<div class="abs" style="left:190px;top:1000px;width:700px;height:640px;border-radius:56px;background:#fff;box-shadow:0 40px 90px rgba(58,56,176,.28),0 8px 20px rgba(20,18,63,.12);overflow:hidden">
+  <div style="height:150px;background:linear-gradient(135deg,#7A6CF2,#5B5BD6);color:#fff;font-weight:800;font-size:62px;letter-spacing:.08em;display:flex;align-items:center;justify-content:center">MARCH</div>
+  <div style="text-align:center;font-weight:800;font-size:250px;line-height:1;margin-top:26px;letter-spacing:-.05em;color:#14123F">12</div>
+  <div style="text-align:center;font-weight:700;font-size:56px;margin-top:6px;color:#14123F"><span class="emo">🎂</span> Mum’s birthday</div></div>`,A);
+const stamp=el(`<div class="abs" style="left:530px;top:1360px;padding:26px 46px;border:10px solid #E5384D;color:#E5384D;background:rgba(255,255,255,.94);border-radius:26px;font-weight:800;font-size:92px;letter-spacing:-.02em;white-space:nowrap">Missed it</div>`,A);
+
+/* ===== Scene B: phone ===== */
+const B=el(`<div class="fill bg-light"></div>`,st);
+el(`<div class="blob" style="width:1000px;height:1000px;left:-420px;top:700px;background:radial-gradient(circle,rgba(91,91,214,.22),transparent 65%)"></div>`,B);
+const hB=el(`<div class="abs h" style="left:0;width:1080px;top:128px;text-align:center;font-size:104px"></div>`,B);
+kin(hB,'Schedule it *once.*');
+const stepRow=el(`<div class="abs" style="left:0;width:1080px;top:262px;display:flex;justify-content:center;gap:22px"></div>`,B);
+const steps=['Who','When','Repeat'].map((n,i)=>el(`<div style="height:84px;border-radius:42px;display:flex;align-items:center;gap:16px;padding:0 34px 0 14px;font-weight:800;font-size:42px;white-space:nowrap"><span style="width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:34px"></span>${n}</div>`,stepRow));
+const ph=makePhone(B);const add=buildAdd(ph.app);
+const main=buildMain(ph.app,[{...DATA.mum},{...DATA.land},{...DATA.team}]);
+main.page.style.transform='translateX(390px)';main.page.style.boxShadow='-8px 0 24px rgba(0,0,0,.2)';
+const touch=new Touch(ph.ovl);
+const dd=el(`<div class="dd" style="opacity:0"><div>Hourly</div><div>Daily</div><div>Weekly</div><div>Monthly</div><div class="sel">Yearly</div><div>Custom</div></div>`,ph.ovl);
+const S_PH=2.2;
+const MSG='Happy birthday Mum 🎂 Love you!';
+const sc1=add.pos('c3')-16, sc2=add.pos('c4')-290;
+function yOf(k,sc,off=0){return 90+add.pos(k)-sc+off}
+
+/* ===== Scene C: time jump ===== */
+const C=el(`<div class="fill bg-brand"></div>`,st);
+const months=['DEC','JAN','FEB','MAR'];
+const cTop=el(`<div class="abs" style="left:0;width:1080px;top:330px;text-align:center;color:#fff;font-weight:700;font-size:62px;letter-spacing:-.01em;opacity:.95">Fast forward to…</div>`,C);
+const cCard=el(`<div class="abs" style="left:150px;top:560px;width:780px;height:820px;border-radius:64px;background:#fff;box-shadow:0 40px 100px rgba(10,5,80,.45);overflow:hidden">
+  <div style="height:170px;background:linear-gradient(135deg,#7A6CF2,#5B5BD6);position:relative;overflow:hidden"><div id="mon" style="position:absolute;left:0;right:0;top:0;height:170px"></div></div>
+  <div id="dayw" style="height:340px;overflow:hidden;position:relative;margin-top:34px"><div id="day" style="position:absolute;left:0;right:0;top:0;text-align:center;font-weight:800;font-size:300px;line-height:340px;letter-spacing:-.05em"></div></div>
+  <div id="tm" style="text-align:center;font-weight:800;font-size:96px;color:#5B5BD6;margin-top:10px;letter-spacing:-.03em">9:00 AM</div>
+  <div style="text-align:center;font-weight:700;font-size:48px;margin-top:6px"><span class="emo">🎂</span> Mum’s birthday</div></div>`,C);
+const monEl=$('#mon',C),dayEl=$('#day',C);
+monEl.innerHTML=months.map((m,i)=>`<div style="position:absolute;left:0;right:0;top:${i*170}px;height:170px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:90px;letter-spacing:.1em">${m}</div>`).join('');
+const days=[14,3,27,9,20,5,12];dayEl.innerHTML=days.map(d=>`<div style="height:340px">${d}</div>`).join('');
+
+/* ===== Scene D: photo + Sent ===== */
+const D=el(`<div class="fill" style="background:#fff"></div>`,st);
+const photoBox=el(`<div class="abs" style="left:0;top:0;width:1080px;height:1500px;overflow:hidden"><img id="ph1" src="img/life-birthday.jpg" style="position:absolute;left:-60px;top:0;width:1200px;height:1490px;object-fit:cover;transform-origin:50% 40%"></div>`,D);
+el(`<div class="abs" style="left:0;top:0;width:1080px;height:640px;background:linear-gradient(180deg,rgba(20,18,63,.55),rgba(20,18,63,0))"></div>`,D);
+const nD=notif(D,{title:'Sent to Mum',text:'Happy birthday Mum 🎂 Love you!',when:'now',width:380});
+const nScale=2.5;
+const pillD=el(`<div class="abs" style="top:0;left:0">${sentPill(66)}</div>`,D);
+const panel=el(`<div class="abs" style="left:0;top:1370px;width:1080px;height:600px;background:#fff;border-radius:72px 72px 0 0;box-shadow:0 -20px 60px rgba(20,18,63,.25)"></div>`,D);
+const hD=el(`<div class="abs h" style="left:70px;top:1440px;width:940px;font-size:112px"></div>`,D);kin(hD,'Right on time. | *Every* *year.*');
+const subD=el(`<div class="abs" style="left:70px;top:1700px;width:940px;font-size:52px;font-weight:600;color:#46464F;letter-spacing:-.01em">Sends from your own phone. Automatically.</div>`,D);
+
+/* ===== Scene E: end ===== */
+const E=el(`<div class="fill"></div>`,st);const end=endCard(E,'p',{w:W,h:H});
+
+const wipe=(e,p)=>{e.style.clipPath=`inset(${(1-p)*100}% 0 0 0)`};
+const show=(e,on)=>{e.style.display=on?'block':'none'};
+
+window.__render=function(t){
+  /* A */
+  show(A,t<2.85);
+  kinT(hA,t,.1,{stag:.16,dur:.6,dy:112});
+  const pc=PB(t,.75,1.5);tf(cal,0,(1-pc)*900,.9+.1*pc,(1-pc)*-8+(-3)*pc);cal.style.opacity=clamp(pc*3);
+  const ps=PB(t,1.85,2.25);tf(stamp,0,0,3-2*ps,-9);stamp.style.opacity=clamp(ps*2.5);
+  /* B */
+  show(B,t>=2.55&&t<9.8);wipe(B,P(t,2.55,3.0));
+  const tl=t-3.0;
+  const enter=PO(t,2.7,3.55);ph.place((W-410*S_PH)/2,lerp(1920,395,enter)+Math.sin(t*1.3)*5*enter,S_PH,lerp(-5,0,enter));
+  kinT(hB,t,3.0,{stag:.1,dur:.5});
+  const act=[tl<2.0?1:(tl<3.3?2:3)][0];
+  steps.forEach((s,i)=>{
+    const pe=PO(t,3.2+i*.1,3.7+i*.1);s.style.opacity=pe;s.style.transform=`translateY(${(1-pe)*30}px)`;
+    const done=i+1<act,cur=i+1===act;
+    s.style.background=cur?'#5B5BD6':(done?'#E0E0FF':'#fff');s.style.color=cur?'#fff':'#14123F';
+    s.style.boxShadow=cur?'0 12px 30px rgba(91,91,214,.45)':'0 6px 18px rgba(20,18,63,.10)';
+    const b=s.firstElementChild;b.style.background=cur?'#fff':(done?'#5B5BD6':'#E0E0FF');b.style.color=cur?'#5B5BD6':(done?'#fff':'#5B5BD6');
+    b.innerHTML=done?'<span style="width:28px;height:28px;display:block">'+IC.checkb+'</span>':(i+1);
+  });
+  // phone content
+  const chipP=PB(t,3.0+.85,3.0+1.2);
+  const typeN=Math.floor(clamp((tl-1.0)/0.95)*MSG.length);
+  const msgFocus=tl>=0.95&&tl<2.15;
+  const msgText=[...MSG].slice(0,typeN).join('');
+  const scr=tl<2.0?0:(tl<2.5?lerp(0,sc1,P(tl,2.0,2.5)):(tl<3.0?sc1:(tl<3.4?lerp(sc1,sc2,P(tl,3.0,3.4)):sc2)));
+  const dateOn=tl>=2.9;
+  const rep=tl>=3.55?1:0;
+  const fqP=P(tl,3.55,3.85);
+  add.upd({scroll:scr,chips:[{n:'Mum',p:chipP}],msgText,msgFocus,caretOn:(Math.floor(t*2.5)%2===0)||typeN<MSG.length&&typeN>0,
+    dateText:dateOn?'Fri, 12 Mar 2027':'Today',dateHi:tl>2.55&&tl<3.3?clamp(1-Math.abs(tl-2.9)*2.2):0,
+    repeat:rep,fq:fqP,freq:tl>=4.45?'Yearly':'Daily',saveHi:tl>4.65&&tl<5.1?1:0});
+  // taps
+  let tp=0,tx=0,ty=0;
+  const taps=[[0.55,'addc',195,0,0],[2.55,'dbtn',195,sc1,0],[3.45,'rsw',332,sc2,0],[3.95,'ffield',195,sc2,0],[4.35,'dd',195,0,0],[4.65,'save',338,sc2,0]];
+  taps.forEach(([t0,k,x,sc])=>{const p=(tl-t0)/0.45;if(p>0&&p<1){tp=p;tx=x;
+    if(k==='dd'){ty=parseFloat(dd.style.top)+8+48*4+24}
+    else{const sck=(k==='addc')?0:(k==='dbtn'?sc1:sc2);ty=yOf(k,sck,add[k].offsetHeight/2)}}});
+  touch.at(tx,ty,tp);
+  // dropdown
+  const ddp=P(tl,3.95,4.15)*(1-P(tl,4.4,4.55));
+  const ff=add.ffield;dd.style.left='32px';dd.style.width='326px';dd.style.top=(yOf('ffield',sc2,0)-2-304)+'px';
+  dd.style.opacity=ddp;dd.style.transform=`scaleY(${.85+.15*ddp})`;dd.style.transformOrigin='bottom';
+  // page transition to main
+  const pm=P(tl,4.85,5.35);
+  main.page.style.transform=`translateX(${(1-pm)*390}px)`;add.page.style.transform=`translateX(${-pm*100}px)`;add.page.style.opacity=1-pm*.5;
+  const np=P(tl,5.45,5.9);
+  main.upd({p:[np,1,1],snack:tl>5.4?(tl<6.4?P(tl,5.4,5.6):1-P(tl,6.4,6.6)):0});
+  /* C */
+  show(C,t>=9.3&&t<10.9);wipe(C,P(t,9.3,9.75));
+  const tc=t-9.45;
+  monEl.style.transform=`translateY(${-P(tc,.15,.75)*3*170}px)`;
+  dayEl.style.transform=`translateY(${-P(tc,.1,.8)*6*340}px)`;
+  tf(cCard,0,(1-PO(tc,0,.5))*60,.92+.08*PO(tc,0,.5));
+  cTop.style.opacity=PO(tc,.1,.5);cTop.style.transform=`translateY(${(1-PO(tc,.1,.5))*30}px)`;
+  /* D */
+  show(D,t>=10.35&&t<13.0);wipe(D,P(t,10.35,10.8));
+  const td=t-10.45;
+  const z=1.0+0.07*L(td,0,2.6);$('#ph1').style.transform=`scale(${z})`;
+  const pn=PB(td,.55,1.15);nD.style.transform=`translate(${(W-380*nScale)/2}px,${lerp(-500,170,pn)}px) scale(${nScale})`;nD.style.opacity=clamp(pn*3);
+  const pp=PB(td,1.05,1.5);pillD.style.transform=`translate(${(W-380*nScale)/2+380*nScale-420}px,${170+ (nD.offsetHeight*nScale) -40}px) scale(${.6+.4*pp})`;pillD.style.opacity=clamp(pp*2.5);
+  const pl=PO(td,.9,1.4);panel.style.transform=`translateY(${(1-pl)*400}px)`;
+  kinT(hD,t,10.45+1.1,{stag:.12,dur:.55,dy:120});
+  const ps2=PO(td,1.7,2.2);subD.style.opacity=ps2;subD.style.transform=`translateY(${(1-ps2)*24}px)`;
+  /* E */
+  show(E,t>=12.5);wipe(E,P(t,12.5,12.95));
+  end.upd(Math.max(0,t-12.75));
+};
+window.__ready=whenReady();
+</script></body></html>

@@ -1,0 +1,96 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body><div id="stage"></div>
+<script src="common.js"></script><script>
+const W=1080,H=1920;const st=fitStage(W,H);
+const wipe=(e,p)=>{e.style.clipPath=`inset(${(1-p)*100}% 0 0 0)`};
+const show=(e,on)=>{e.style.display=on?'block':'none'};
+
+/* ===== A: hook over café photo ===== */
+const A=el(`<div class="fill" style="background:#fff"></div>`,st);
+el(`<div class="abs" style="left:0;top:0;width:1080px;height:1330px;overflow:hidden"><img id="ph2" src="img/life-cafe-owner.jpg" style="position:absolute;left:-50px;top:0;width:1180px;height:1464px;transform-origin:50% 30%"></div>`,A);
+el(`<div class="abs" style="left:0;top:0;width:1080px;height:620px;background:linear-gradient(180deg,rgba(40,34,150,.78) 0%,rgba(40,34,150,.45) 55%,rgba(40,34,150,0) 100%)"></div>`,A);
+const hA=el(`<div class="abs h" style="left:64px;top:128px;width:960px;font-size:92px;line-height:1.03;color:#fff;text-shadow:0 4px 24px rgba(20,18,90,.35)"></div>`,A);
+kin(hA,'Texting your team | the same reminder | every week?');
+const panelA=el(`<div class="abs" style="left:0;top:1250px;width:1080px;height:700px;background:#fff;border-radius:72px 72px 0 0;box-shadow:0 -20px 60px rgba(20,18,63,.25)"></div>`,A);
+const bub=['a','b','c','d'].map((x,i)=>el(`<div class="abs" style="top:${1320+i*118}px;right:${70}px;opacity:1"><div style="${i==3?'opacity:.4;':''}background:#5B5BD6;color:#fff;border-radius:40px 40px 10px 40px;padding:22px 36px;font-weight:700;font-size:42px;letter-spacing:-.01em;white-space:nowrap;box-shadow:0 12px 28px rgba(91,91,214,.35)">Reminder: shift starts 7am tomorrow</div></div>`,A));
+const wk=['Week 1','Week 2','Week 3','Week 4…'].map((x,i)=>el(`<div class="abs" style="top:${1336+i*118}px;left:70px;font-weight:800;font-size:36px;color:#8A8AA6;letter-spacing:-.01em">${x}</div>`,A));
+
+/* ===== B: phone ===== */
+const B=el(`<div class="fill bg-light"></div>`,st);
+el(`<div class="blob" style="width:1000px;height:1000px;left:-420px;top:700px;background:radial-gradient(circle,rgba(91,91,214,.22),transparent 65%)"></div>`,B);
+const hB=el(`<div class="abs h" style="left:0;width:1080px;top:118px;text-align:center;font-size:104px;line-height:1.04"></div>`,B);
+kin(hB,'Set it *once.* | Repeat _weekly._');
+const ph=makePhone(B);const add=buildAdd(ph.app);
+const main=buildMain(ph.app,[{...DATA.team},{...DATA.mum},{...DATA.land}]);
+main.page.style.transform='translateX(390px)';main.page.style.boxShadow='-8px 0 24px rgba(0,0,0,.2)';
+const touch=new Touch(ph.ovl);
+const dd=el(`<div class="dd" style="opacity:0"><div>Hourly</div><div>Daily</div><div class="sel">Weekly</div><div>Monthly</div><div>Yearly</div><div>Custom</div></div>`,ph.ovl);
+const S_PH=2.2,PTOP=420;
+const MSG='Reminder: shift starts 7am tomorrow';
+const sc1=add.pos('c3')-16, sc2=add.pos('c4')-290;
+const yOf=(k,sc,off=0)=>90+add.pos(k)-sc+off;
+// badge chips floating at phone edge
+const badge=el(`<div class="abs cap" style="left:60px;top:1500px;font-size:44px;padding:22px 40px 22px 26px;gap:16px;color:#14123F"><span style="display:inline-flex;width:56px;height:56px;border-radius:50%;background:#5B5BD6;color:#fff;align-items:center;justify-content:center"><span style="width:36px;height:36px;display:block;margin-top:-2px">${IC.repeat.replace('width="16" height="16"','width="36" height="36"').replace('#5B5BD6','#fff')}</span></span>Every week · 3 people</div>`,B);
+
+/* ===== C: sent automatically over team photo ===== */
+const C=el(`<div class="fill" style="background:#fff"></div>`,st);
+el(`<div class="abs" style="left:0;top:0;width:1080px;height:1130px;overflow:hidden"><img id="ph3" src="img/life-team-manager.jpg" style="position:absolute;left:-790px;top:-10px;height:1150px;width:2060px;transform-origin:62% 50%"></div>`,C);
+const panelC=el(`<div class="abs" style="left:0;top:1090px;width:1080px;height:900px;background:#fff;border-radius:72px 72px 0 0;box-shadow:0 -20px 60px rgba(20,18,63,.25)"></div>`,C);
+const hC=el(`<div class="abs h" style="left:70px;top:1215px;width:940px;font-size:112px"></div>`,C);kin(hC,'Every Sunday. | *Zero* *effort.*');
+const subC=el(`<div class="abs" style="left:70px;top:1480px;width:940px;font-size:52px;font-weight:600;color:#46464F;letter-spacing:-.01em;line-height:1.25">Your whole team gets their own text, sent from your phone.</div>`,C);
+const chipC=el(`<div class="abs cap" style="left:70px;top:1680px;font-size:44px;padding:20px 38px 20px 24px;gap:16px;background:#EEF0FF;box-shadow:none;color:#3A38B0"><span style="display:block;width:44px;height:44px">${IC.repeat.replace('width="16" height="16"','width="44" height="44"')}</span>Weekly · Sunday 7:00 pm · 3 people</div>`,C);
+const nC=notif(C,{title:'Sent to Alex, Priya, Jordan',text:'Reminder: shift starts 7am tomorrow',when:'now',width:380});
+const pillC=el(`<div class="abs" style="top:0;left:0">${sentPill(60,'Sent automatically')}</div>`,C);
+/* ===== E ===== */
+const E=el(`<div class="fill"></div>`,st);const end=endCard(E,'p',{w:W,h:H});
+
+window.__render=function(t){
+  /* A */
+  show(A,t<3.0);
+  kinT(hA,t,.1,{stag:.11,dur:.6,dy:112});
+  $('#ph2').style.transform=`scale(${1+.05*L(t,0,3)})`;
+  const pp=PO(t,.2,.9);panelA.style.transform=`translateY(${(1-pp)*500}px)`;
+  bub.forEach((b,i)=>{const p=PB(t,1.15+i*.5,1.7+i*.5);b.style.opacity=clamp(p*2.5)*(i==3?1:1);b.style.transform=`translateY(${(1-p)*60}px) scale(${.85+.15*p})`;
+    wk[i].style.opacity=clamp(p*2.5);wk[i].style.transform=`translateX(${(1-p)*-40}px)`});
+  /* B */
+  show(B,t>=2.7&&t<10.2);wipe(B,P(t,2.7,3.15));
+  const tl=(t-3.15)*1.12;
+  const enter=PO(t,2.9,3.7);ph.place((W-410*S_PH)/2,lerp(1920,PTOP,enter)+Math.sin(t*1.3)*5*enter,S_PH,lerp(-5,0,enter));
+  kinT(hB,t,3.15,{stag:.09,dur:.5});
+  const chipP=[PB(tl,.55,.9),PB(tl,.9,1.25),PB(tl,1.25,1.6)];
+  const typeN=Math.floor(clamp((tl-1.65)/0.85)*MSG.length);
+  const msgFocus=tl>=1.6&&tl<2.6;
+  const scr=tl<2.4?0:(tl<2.8?lerp(0,sc1,P(tl,2.4,2.8)):(tl<3.6?sc1:(tl<4.0?lerp(sc1,sc2,P(tl,3.6,4.0)):sc2)));
+  add.upd({scroll:scr,chips:[['Alex','Priya','Jordan'][0],'Priya','Jordan'].map((n,i)=>({n,p:chipP[i]})),
+    msgText:[...MSG].slice(0,typeN).join(''),msgFocus,caretOn:(Math.floor(t*2.5)%2===0)||(typeN>0&&typeN<MSG.length),
+    dateText:tl>=3.0?'Sun, 20 Dec 2026':'Today',dateHi:tl>2.8&&tl<3.5?clamp(1-Math.abs(tl-3.05)*2.2):0,
+    timeText:tl>=3.45?'7:00 PM':'9:00 AM',timeHi:tl>3.2&&tl<3.8?clamp(1-Math.abs(tl-3.45)*2.2):0,
+    repeat:tl>=4.1?1:0,fq:P(tl,4.1,4.4),freq:tl>=5.0?'Weekly':'Daily',saveHi:tl>5.15&&tl<5.6?1:0});
+  let tp=0,tx=0,ty=0;
+  const taps=[[0.4,'addc',195],[0.75,'addc',195],[1.1,'addc',195],[2.9,'dbtn',195],[3.25,'tbtn',195],[4.1,'rsw',332],[4.5,'ffield',195],[4.9,'dd',195],[5.15,'save',338]];
+  taps.forEach(([t0,k,x])=>{const p=(tl-t0)/0.33;if(p>0&&p<1){tp=p;tx=x;
+    if(k==='dd'){ty=parseFloat(dd.style.top)+8+48*2+24}
+    else{const sck=(k==='addc')?0:((k==='dbtn'||k==='tbtn')?sc1:sc2);ty=yOf(k,sck,add[k].offsetHeight/2)}}});
+  touch.at(tx,ty,tp);
+  const ddp=P(tl,4.5,4.7)*(1-P(tl,4.95,5.1));
+  dd.style.left='32px';dd.style.width='326px';dd.style.top=(yOf('ffield',sc2,0)-2-304)+'px';
+  dd.style.opacity=ddp;dd.style.transform=`scaleY(${.85+.15*ddp})`;dd.style.transformOrigin='bottom';
+  const pm=P(tl,5.4,5.9);
+  main.page.style.transform=`translateX(${(1-pm)*390}px)`;add.page.style.transform=`translateX(${-pm*100}px)`;add.page.style.opacity=1-pm*.5;
+  const np=P(tl,6.0,6.4);
+  main.upd({p:[np,1,1],snack:tl>5.95?(tl<6.9?P(tl,5.95,6.15):1-P(tl,6.9,7.1)):0});
+  badge.style.display='none';
+  /* C */
+  show(C,t>=9.6&&t<13.0);wipe(C,P(t,9.6,10.05));
+  const tc=t-10.05;
+  $('#ph3').style.transform=`scale(${1+.06*L(tc,0,2.5)})`;
+  const pn=PB(tc,.45,1.05);nC.style.transform=`translate(${(W-380*2.5)/2}px,${lerp(-300,790,pn)}px) scale(2.5)`;nC.style.opacity=clamp(pn*3);
+  const pq=PB(tc,.95,1.4);pillC.style.transform=`translate(${(W-380*2.5)/2+380*2.5-720}px,${790+nC.offsetHeight*2.5-30}px) scale(${.6+.4*pq})`;pillC.style.opacity=clamp(pq*2.5);
+  const pl=PO(tc,.8,1.3);panelC.style.transform=`translateY(${(1-pl)*500}px)`;
+  kinT(hC,t,10.05+1.05,{stag:.12,dur:.55,dy:120});
+  const ps=PO(tc,1.6,2.1);subC.style.opacity=ps;subC.style.transform=`translateY(${(1-ps)*24}px)`;const pcc=PO(tc,1.9,2.4);chipC.style.opacity=pcc;chipC.style.transform=`translateY(${(1-pcc)*30}px)`;
+  /* E */
+  show(E,t>=12.5);wipe(E,P(t,12.5,12.95));
+  end.upd(Math.max(0,t-12.75));
+};
+window.__ready=whenReady();
+</script></body></html>

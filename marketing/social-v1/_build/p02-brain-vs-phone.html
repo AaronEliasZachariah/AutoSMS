@@ -1,0 +1,90 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="sk.css"></head><body><div id="stage"></div>
+<script src="common.js"></script><script src="sk.js"></script>
+<script>
+const DUR=15;window.DUR=DUR;
+/* S1 juggling hook 0-2.3 */
+const S1=scene(0,2.3,{bg:bgDots('#17b5a5','rgba(255,255,255,.15)')});
+const B1=new Ch(S1.root,{color:'#ff9fbd',acc:['brain'],seed:2});
+const names1=['is cereal soup?','why is my knee clicking','how long to boil egg','that song from 2009','am I a person'];
+const tabs1=names1.map((n,i)=>tabCard(S1.root,n));
+const cnt=el(`<div class="card2" style="left:260px;top:560px;width:560px;padding:18px;font-size:60px;text-align:center;background:#ff3b5c;color:#fff;border-color:${INK}">47 TABS OPEN</div>`,S1.root);
+S1.upd=(t)=>{
+  B1.set({x:490,y:1520,s:2.0,t,mouth:'o',open:1,eyeS:1.2,brow:1,sweat:1,look:[Math.cos(t*6)*.6,-.5],armL:150+Math.sin(t*10)*25,armR:150-Math.sin(t*10)*25,lift:Math.abs(Math.sin(t*5))*16,rot:Math.sin(t*5)*3});
+  tabs1.forEach((e,i)=>{const a=t*5+i*Math.PI*2/5;const x=490+Math.cos(a)*340,y=900+Math.sin(a)*170-Math.abs(Math.sin(a))*40;e.style.left=(x-150)+'px';e.style.top=y+'px';e.style.transform=`rotate(${Math.cos(a)*14}deg)`});
+  cnt.style.transform=`scale(${1+.05*Math.sin(t*14)})`;
+};
+cap(0,2.3,'MY BRAIN, *24/7*',{y:170,size:120});
+sfx(0,'pop',1);for(let i=0;i<6;i++)sfx(.2+i*.35,'tick',.6);sfx(.0,'whoosh',.5);
+music(0,2.3,'bounce',.8);
+/* S2 drop 2.3-5.4 */
+const S2=scene(2.3,5.4,{bg:bgDots('#17b5a5','rgba(255,255,255,.15)'),pin:.06});
+floor(S2.root,1440,'rgba(0,0,0,.2)');
+const B2=new Ch(S2.root,{color:'#ff9fbd',acc:['brain'],seed:2});
+const L2=new Ch(S2.root,{color:'#8bb06a',acc:['stache','tie'],seed:5});
+const names2=['cat videos','what is a mortgage','TEXT LANDLORD: RENT SENT'];
+const tabs2=names2.map((n,i)=>tabCard(S2.root,n,i===2?'#fff3a8':'#fff'));
+tabs2[2].style.borderColor='#ff3b5c';tabs2[2].style.width='520px';tabs2[2].style.whiteSpace='normal';tabs2[2].style.fontSize='40px';
+const cnt2=el(`<div class="card2" style="left:260px;top:520px;width:560px;padding:18px;font-size:60px;text-align:center;background:#ff3b5c;color:#fff">48 TABS OPEN</div>`,S2.root);
+const lb=bub(S2.root,'RENT. TODAY.',{x:470,y:760,w:520,size:64,cls:'dark',tail:'b',tx:330});
+S2.upd=(tl,t)=>{
+  const drop=tl>1.1;
+  B2.set({x:380,y:1440,s:2.0,t,mouth:drop?'o':'o',open:.7,eyeS:1.1,brow:drop?.2:1,sweat:drop?0:1,look:drop?[-.8,-.3]:[.5,-.5],armL:drop?20:150,armR:drop?30:150+Math.sin(tl*12)*25,lift:drop?0:Math.abs(Math.sin(t*5))*16});
+  tabs2.forEach((e,i)=>{
+    if(i<2){const a=t*5+i*3;e.style.left=(380+Math.cos(a)*260-150)+'px';e.style.top=(1000+Math.sin(a)*120)+'px';e.style.opacity=drop?0:1;e.style.display=drop?'none':'block'}
+    else{const a=t*5+4;let x=380+Math.cos(a)*260-260,y=1000+Math.sin(a)*120,r=Math.cos(a)*14;
+      if(drop){const u=tl-1.1;x=x+u*40;y=Math.min(1380,y+u*u*1700-u*200);r=r+u*60;if(y>=1380){y=1380;r=-8}}
+      e.style.left=x+'px';e.style.top=y+'px';e.style.transform=`rotate(${r}deg)`}});
+  const lp=PO(tl,1.5,2.1);
+  L2.set({x:lerpc(1300,820,lp),y:1440,s:2.0,t,flip:-1,walk:tl>1.5&&tl<2.1?tl*18:null,mouth:'flat',brow:-1,armL:130,armR:130,look:[-1,0]});
+  bubShow(lb,tl,2.1);
+  cnt2.style.display=drop?'none':'block';
+};
+cap(2.3,3.4,'*47 TABS* OPEN…',{y:170,size:100});
+cap(3.4,5.4,'DROPS: *TEXT LANDLORD*',{y:170,size:92});
+sfx(3.4,'slidedown',.6);sfx(4.0,'thud',1);sfx(3.9,'gasp',.5);sfx(4.3,'whoosh',.6);sfx(4.8,'bonk',.8);shake(4.0,.4,18);
+/* S3 phone saves 5.4-9.4 */
+const S3=scene(5.4,9.4,{bg:bgDots('#17b5a5','rgba(255,255,255,.15)'),pin:.06});
+floor(S3.root,1440,'rgba(0,0,0,.2)');
+const B3=new Ch(S3.root,{color:'#ff9fbd',acc:['brain'],seed:2});
+const L3=new Ch(S3.root,{color:'#8bb06a',acc:['stache','tie'],seed:5});
+const PH=new Ch(S3.root,{color:'#2d2d4a',acc:['shades',phoneBody],seed:7});
+const pb=bub(S3.root,'Already sent.',{x:110,y:560,w:460,size:66,tail:'b',tx:250});
+const nt=notif(S3.root,{title:'Sent to Landlord',text:'Rent sent for this week',when:'now',width:380});
+const pb2=bub(S3.root,'…who are YOU?',{x:100,y:560,w:500,size:62,tail:'b',tx:320});
+const pb3=bub(S3.root,'Your phone. We’ve met.',{x:300,y:360,w:640,size:62,cls:'dark',tail:'b',tx:100});
+const lb3=bub(S3.root,'👍 Nice.',{x:600,y:880,w:320,size:70,tail:'b',tx:100});
+S3.upd=(tl,t)=>{
+  const ok=tl>1.6;
+  PH.set({x:560,y:1480,s:2.0,t,mouth:'flat',brow:-.2,armL:tl<.6?20:70,armR:tl<.6?20:70,lift:tl>.2&&tl<.5?arc((tl-.2)/.3,50):0,look:[-.5,0]});
+  B3.set({x:200,y:1480,s:1.7,t,mouth:tl>2.4?'o':'o',open:.6,eyeS:1.2,brow:.8,sweat:.5,look:[.8,0],armL:tl>2.4?150:20,armR:20});
+  L3.set({x:900,y:1480,s:1.7,t,flip:-1,mouth:ok?'grin':'flat',brow:ok?.3:-1,armL:ok?150:130,armR:ok?30:130,lift:ok?Math.abs(Math.sin((tl-1.6)*9))*24:0,look:[-1,0]});
+  bubShow(pb,tl,.5,1.8,{});
+  const p=PB(tl,.9,1.3);nt.style.transform=`translate(${(1080-380*2.3)/2-80}px,${lerpc(-300,300,p)}px) scale(2.3)`;nt.style.opacity=tl>.9?1:0;nt.style.display=tl<3.1?'block':'none';
+  bubShow(lb3,tl,1.7,3.1,{dy:0});
+  bubShow(pb2,tl,2.3,3.1);
+  if(tl>=3.1){pb2.style.display='block';pb2.style.transform='scale(1)'}
+  bubShow(pb3,tl,3.1);
+};
+cap(5.4,6.8,'PHONE, CALMLY:',{y:170,size:96});
+cap(6.8,9.4,'*SCHEDULED* IT LAST WEEK',{y:170,size:78});
+sfx(5.4,'whoosh',.6);sfx(5.9,'boing',.5);sfx(6.3,'ding',1);sfx(6.35,'sparkle',.6);sfx(7.1,'cash',.8);sfx(7.7,'gasp',.6);sfx(8.6,'bonk',.8);
+music(5.4,13.1,'chill',.9);
+/* S4 UI proof 9.4-13.1 */
+const S4=scene(9.4,13.1,{bg:bgDots('#5B5BD6','rgba(255,255,255,.12)'),pin:.07});
+const ph=makePhone(S4.root);
+const main=buildMain(ph.app,[{...DATA.land},{...DATA.mum},{...DATA.team}]);
+const B4=new Ch(S4.root,{color:'#ff9fbd',acc:['brain'],seed:2});
+const tab3=tabCard(S4.root,'how to thank my phone','#fff');
+const c4=el(`<div class="card2" style="left:640px;top:1220px;width:340px;padding:12px;font-size:44px;text-align:center;background:#ff3b5c;color:#fff">49 TABS</div>`,S4.root);
+S4.upd=(tl,t)=>{
+  ph.place(110,380+Math.sin(t*2)*6,1.5,0);main.upd({p:[1,1,1]});
+  B4.set({x:880,y:1640,s:1.2,t,mouth:'smile',brow:.2,look:[-.7,.2],armL:150,armR:20,lift:Math.abs(Math.sin(t*5))*8});
+  tab3.style.left='640px';tab3.style.top=(1050-PO(tl,1.8,2.4)*0)+'px';tab3.style.display=tl>1.8?'block':'none';tab3.style.transform=`scale(${.5+.5*PB(tl,1.8,2.2)}) rotate(6deg)`;tab3.style.width='330px';tab3.style.whiteSpace='normal';tab3.style.fontSize='30px';
+  c4.style.display=tl>2.0?'block':'none';
+};
+cap(9.4,11.5,'SCHEDULE IT ONCE.|*PHONE REMEMBERS.*',{y:140,size:76});
+cap(11.5,13.1,'BRAIN: 49 TABS.|PHONE: ~0 MISSED~',{y:140,size:76});
+sfx(9.4,'zoom',.6);sfx(10.0,'pop',.8);sfx(11.2,'pop',.8);sfx(11.5,'bonk',.7);
+endTag(13.1,1.9);
+window.__ready=whenReady();window.render=render;
+</script>

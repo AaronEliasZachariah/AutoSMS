@@ -1,0 +1,67 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="sk.css"></head><body><div id="stage"></div>
+<script src="common.js"></script><script src="sk.js"></script>
+<script>
+const DUR=15.6;window.DUR=DUR;
+/* S1 chat chaos 0-2.4 */
+const S1=scene(0,2.4,{bg:'#0b3d2e'});
+el(`<div style="position:absolute;left:0;right:0;top:0;height:300px;background:#12604a"></div>`,S1.root);
+el(`<div style="position:absolute;left:60px;top:190px;font:900 56px Inter;color:#fff;margin-top:0">Sunday Training 🏉 <span style="opacity:.6;font-size:40px">(14)</span></div>`,S1.root);
+const msgs=[['Coach','Training Tuesday 6pm!!','#fff','#14123F',0],['Dan','wait is that this Tuesday','#fff','#14123F',.35],['Priya','sorry just saw this','#fff','#14123F',.7],['Mo','👍','#fff','#14123F',1.0],['Sam','can’t, dog has a thing','#fff','#14123F',1.25],['Coach','…please.','#2f80ff','#fff',1.8]];
+const chat=msgs.map(([n,t,bg,fg,at],i)=>el(`<div style="position:absolute;left:${n==='Coach'?250:60}px;top:0;max-width:760px;background:${bg};color:${fg};border:6px solid ${INK};border-radius:36px;padding:16px 26px;font:800 42px Inter;box-shadow:0 8px 0 rgba(0,0,0,.25)"><div style="font-size:28px;opacity:.6">${n}</div>${t}</div>`,S1.root));
+S1.upd=(t)=>{
+  let y=1500;const vis=msgs.map((m,i)=>t>=m[4]);
+  for(let i=msgs.length-1;i>=0;i--){const e=chat[i];if(!vis[i]){e.style.display='none';continue}e.style.display='block';const p=PB(t,msgs[i][4],msgs[i][4]+.2);const h=e.offsetHeight+22;y-=h;e.style.top=y+'px';e.style.transform=`scale(${.6+.4*p})`;e.style.opacity=clamp(p*3)}
+};
+cap(0,2.4,'THE GROUP CHAT WHEN NOBODY REMINDS THEM ABOUT *TRAINING*',{y:330,size:60});
+for(let i=0;i<7;i++)sfx(i*.33,'pop',.7);music(0,2.4,'tense',.7);shake(1.8,.4,14);
+/* S2 empty field 2.4-6.0 */
+const S2=scene(2.4,6.0,{bg:bgGrad('#7fd6ff','#bff0ff'),pin:.06});
+floor(S2.root,1280,'#3fae52');
+el(`<div style="position:absolute;left:0;right:0;top:1280px;height:12px;background:#fff;opacity:.7"></div>`,S2.root);
+const cones=[200,420,640,860].map(x=>el(`<div class="emo" style="position:absolute;left:${x-50}px;top:1330px;font-size:110px">🔶</div>`,S2.root));
+const C2=new Ch(S2.root,{color:'#ff6b4a',acc:['cap','whistle'],seed:8});
+const tw=el(`<div class="emo" style="position:absolute;left:0;top:1260px;font-size:120px">🌵</div>`,S2.root);
+const clk=el(`<div class="card2" style="left:340px;top:420px;width:400px;padding:14px;font-size:90px;text-align:center;background:#111;color:#fff">6:00 PM</div>`,S2.root);
+const cl=[['😴','Dan: asleep'],['🏟️','Priya: wrong field'],['🍕','Mo: pizza']].map(([e,t],i)=>el(`<div class="card2" style="left:${60+i*330}px;top:600px;width:310px;padding:14px;font-size:34px;text-align:center"><div class="emo" style="font-size:80px">${e}</div>${t}</div>`,S2.root));
+S2.upd=(tl,t)=>{
+  const whistle=tl>.7&&tl<1.3;
+  C2.set({x:360,y:1480,s:2.0,t,mouth:tl<.7?'smile':whistle?'o':tl<2?'flat':'wobble',open:.4,brow:tl>1.8?1:.2,look:[tl>1.3?.8:0,.3],armR:whistle?140:25,armL:25,sweat:tl>2?.8:0,sy:1});
+  tw.style.transform=`translateX(${-200+tl*420}px) rotate(${tl*300}deg)`;
+  cl.forEach((c,i)=>{const p=PB(tl,1.5+i*.25,1.9+i*.25);c.style.opacity=clamp(p*3);c.style.transform=`scale(${.5+.5*p}) rotate(${(i-1)*4}deg)`});
+};
+cap(2.4,3.8,'6 PM. COACH IS *READY*.',{y:140,size:80});
+cap(3.8,6.0,'14 PEOPLE IN THE CHAT.|~0~ AT TRAINING.',{y:140,size:80});
+sfx(2.4,'whoosh',.5);sfx(3.1,'whistle',.9);sfx(4.2,'tick',.6);sfx(4.6,'tick',.6);sfx(5.0,'sad',.7);sfx(3.9,'pop',.7);sfx(4.15,'pop',.7);sfx(4.4,'pop',.7);
+/* S3 schedule 6.0-9.6 */
+const S3=scene(6.0,9.6,{bg:bgDots('#5B5BD6','rgba(255,255,255,.12)'),pin:.07});
+const ph=makePhone(S3.root);const add=buildAdd(ph.app);
+const C3=new Ch(S3.root,{color:'#ff6b4a',acc:['cap','whistle','shades'],seed:8});
+S3.upd=(tl,t)=>{
+  ph.place(130,330,1.55,0);
+  const mt='Training 6pm. Bring water 💧';const n=Math.floor(clamp((tl-1.0)/1.0)*[...mt].length);
+  add.upd({scroll:tl<2.3?0:lerpc(0,add.pos('c4')-250,P(tl,2.3,2.8)),chips:[{n:'Dan',p:PB(tl,.1,.35)},{n:'Priya',p:PB(tl,.3,.55)},{n:'Mo',p:PB(tl,.5,.75)},{n:'Sam',p:PB(tl,.65,.9)}],msgText:[...mt].slice(0,n).join(''),msgFocus:tl>1&&tl<2.1,caretOn:Math.floor(t*3)%2==0,repeat:tl>2.9?1:0,fq:P(tl,2.9,3.1),freq:'Weekly'});
+  C3.set({x:900,y:1650,s:1.3,t,mouth:'smug',brow:-.4,look:[-1,0],armL:tl>3?150:20,armR:20});
+};
+cap(6.0,7.8,'ONE TEXT. *EVERYONE.*',{y:130,size:96});
+cap(7.8,9.6,'EVERY WEEK. ~AUTOMATICALLY.~',{y:130,size:84});
+sfx(6.0,'whoosh',.5);sfx(6.1,'pop',.8);sfx(6.3,'pop',.8);sfx(6.5,'pop',.8);sfx(6.65,'pop',.8);for(let i=0;i<14;i++)sfx(7.1+i*.07,'type',.6);sfx(8.9,'pop',.9);sfx(8.95,'sparkle',.7);
+music(6.0,13.7,'bounce',1);
+/* S4 next week 9.6-13.7 */
+const S4=scene(9.6,13.7,{bg:bgGrad('#7fd6ff','#bff0ff'),pin:.07});
+floor(S4.root,1280,'#3fae52');
+const C4=new Ch(S4.root,{color:'#ff6b4a',acc:['cap','whistle','shades'],seed:8});
+const P4=[['#4fa3ff',['spikes']],['#ff9fbd',['bun']],['#6fd36f',['cap']],['#ffd23f',['curl']],['#b58cff',['mask']],['#ff8a5c',['bow']]].map(([c,a],i)=>new Ch(S4.root,{color:c,acc:a,seed:i}));
+const nts=[0,1,2].map(i=>notif(S4.root,{title:'Sent to '+['Dan','Priya','Mo'][i],text:'Training 6pm. Bring water 💧',when:'now',width:380}));
+S4.upd=(tl,t)=>{
+  C4.set({x:540,y:1500,s:1.7,t,mouth:tl>2?'grin':'smug',brow:-.3,armL:tl>.6?150:20,armR:tl>.6?150:20,lift:tl>2.2?Math.abs(Math.sin((tl-2.2)*8))*30:0});
+  P4.forEach((c,i)=>{const side=i%2?1:-1;const target=[140,860,300,720,430,650][i];const u=PO(tl,.7+i*.12,1.7+i*.12);
+    const run=u<.98;c.set({x:lerpc(side<0?-200:1280,target,u),y:1500+(i>3?0:0),s:1.15+(i>3?-.15:0),t,flip:side<0?1:-1,walk:run?t*18:null,lift:run?Math.abs(Math.sin(t*18))*14:(tl>2.2?Math.abs(Math.sin((tl-2.2)*8+i))*26:0),mouth:'grin',armL:run?70:150,armR:run?70:150,look:[0,0],rot:run?8*side*-1:0})});
+  nts.forEach((n,i)=>{const p=PB(tl,.1+i*.3,.5+i*.3);n.style.display=tl>.1+i*.3&&tl<1.6?'block':'none';n.style.transform=`translate(${(1080-380*1.5)/2}px,${lerpc(-250,140+i*120,p)}px) scale(1.5)`});
+};
+cap(9.6,11.3,'NEXT TUESDAY, 6 PM:',{y:640,size:90});
+cap(11.3,13.7,'COACH DID *NOTHING*.|THE TEXT SENT ITSELF.',{y:560,size:74});
+sfx(9.6,'ding',.9);sfx(9.9,'ding',.8);sfx(10.2,'ding',.7);sfx(10.2,'whistle',.9);for(let i=0;i<6;i++)sfx(10.4+i*.12,'tick',.5);sfx(11.5,'cheer',.8);sfx(11.5,'sparkle',.8);
+burst(11.5,540,1000,['🎉','⚽','🏉','👏'],{n:12,seed:5});
+endTag(13.7,1.9);
+window.__ready=whenReady();window.render=render;
+</script>

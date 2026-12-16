@@ -1,0 +1,95 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="sk.css"></head><body><div id="stage"></div>
+<script src="common.js"></script><script src="sk.js"></script>
+<script>
+const DUR=16.6;window.DUR=DUR;
+const fmt=s=>{const m=Math.floor(s/60),x=s-m*60;return String(m).padStart(2,'0')+':'+x.toFixed(2).padStart(5,'0')};
+const BGN=bgDots('#07131a','rgba(60,255,160,.08)',60);
+function hud(S,title='ANNIVERSARY% (ANY%)',att){
+  const h=el(`<div style="position:absolute;left:60px;top:150px;width:860px;text-align:left;font:900 44px Inter;color:#3cffa0;letter-spacing:.04em">${title}<div style="font-size:34px;color:#9fb;opacity:.7;margin-top:4px">Attempt #${att}</div></div>`,S.root);
+  const tm=el(`<div style="position:absolute;left:60px;top:300px;width:860px;font:900 150px Inter;color:#fff;letter-spacing:-.02em;font-variant-numeric:tabular-nums;-webkit-text-stroke:0">00:00.00</div>`,S.root);
+  return tm;
+}
+const stamp=(S,txt,col,top=860)=>el(`<div class="kc" style="top:${top}px;font-size:100px;--sw:0;color:${col};border:14px solid ${col};border-radius:24px;padding:10px 30px;width:auto;left:130px;background:rgba(0,0,0,.65);text-shadow:none;white-space:nowrap">${txt}</div>`,S.root);
+/* S1 hook 0-2.4 */
+const S1=scene(0,2.4,{bg:BGN});
+const tm1=hud(S1,'ANNIVERSARY% (ANY%)',1);
+const D1=new Ch(S1.root,{color:'#5B8CFF',acc:['spikes','cap'],seed:1});
+const Pt1=new Ch(S1.root,{color:'#ff9fbd',acc:['bun'],seed:3});
+const go=el(`<div class="kc" style="top:480px;font-size:240px;--sw:34px">3</div>`,S1.root);
+S1.upd=(t)=>{
+  tm1.textContent=fmt(t<1.5?0:(t-1.5));
+  go.textContent=t<.5?'3':t<1.0?'2':t<1.5?'1':'GO!';go.style.transform=`scale(${1+.25*Math.max(0,1-((t%.5)/.2))})`;go.style.color=t>=1.5?'#3cffa0':'#fff';
+  D1.set({x:300,y:1640,s:2.0,t,mouth:t<1.5?'o':'grin',open:.2,brow:.3,look:[.6,0],sweat:.5,rot:t>1.5?10:0,walk:t>1.5?t*20:null});
+  Pt1.set({x:790,y:1640,s:2.0,t,flip:-1,mouth:'flat',brow:-.9,look:[-1,0],armL:130,armR:130});
+};
+cap(0,2.4,'WORLD RECORD *ATTEMPT*',{y:800,size:72});
+sfx(0,'beep',1);sfx(.5,'beep',1);sfx(1.0,'beep',1);sfx(1.5,'beep',1.2);sfx(1.5,'zoom',.6);music(0,16.6-1.9,'hype',.9);
+/* S2 attempt 1 forgets 2.4-5.2 */
+const S2=scene(2.4,5.2,{bg:BGN,pin:.07});
+const tm2=hud(S2,'ANNIVERSARY% (ANY%)',1);
+const D2=new Ch(S2.root,{color:'#5B8CFF',acc:['spikes','cap'],seed:1});
+const Pt2=new Ch(S2.root,{color:'#ff9fbd',acc:['bun'],seed:3});
+const st2=stamp(S2,'DNF: FORGOT','#ff3b5c',500);
+const pb2=bub(S2.root,'It was YESTERDAY.',{x:430,y:900,w:540,size:56,cls:'dark',tail:'b',tx:300});
+S2.upd=(tl,t)=>{tm2.textContent=tl<1.4?fmt(tl*260):'365d 00:00:01';tm2.style.fontSize=tl<1.4?'150px':'100px';
+  D2.set({x:300,y:1640,s:2.0,t,mouth:tl>1.2?'o':'smile',eyeS:tl>1.2?1.2:1,look:[0,0],armL:tl>1.2?150:20,armR:20});
+  Pt2.set({x:790,y:1640,s:2.0,t,flip:-1,mouth:tl>1.2?'flat':'smile',brow:tl>1.2?-1:0,look:[-1,0],armL:tl>1.2?130:20,armR:tl>1.2?130:20,sy:1});
+  bubShow(pb2,tl,1.3);const p=PB(tl,1.6,1.9);st2.style.display=tl>1.6?'block':'none';st2.style.transform=`scale(${1.8-.8*p}) rotate(-6deg)`;};
+cap(2.4,3.6,'RUN 1: *“I’LL REMEMBER”*',{y:800,size:70});
+cap(3.6,5.2,'RESET.',{y:800,size:110});
+sfx(3.5,'gasp',.8);sfx(3.9,'thud',1);sfx(4.2,'sad',.7);shake(3.9,.4,20);
+/* S3 attempt 2 gas station 5.2-8.0 */
+const S3=scene(5.2,8.0,{bg:BGN,pin:.07});
+const tm3=hud(S3,'ANNIVERSARY% (ANY%)',2);
+const D3=new Ch(S3.root,{color:'#5B8CFF',acc:['spikes','cap'],seed:1});
+const Pt3=new Ch(S3.root,{color:'#ff9fbd',acc:['bun'],seed:3});
+const fl=el(`<div class="emo" style="position:absolute;left:0;top:0;font-size:170px">💐</div>`,S3.root);
+const st3=stamp(S3,'DNF: PETROL STATION FLOWERS','#ff9a1f',520);st3.style.fontSize='56px';st3.style.left='60px';
+const pb3=bub(S3.root,'…they’re still in the plastic.',{x:420,y:900,w:540,size:50,tail:'b',tx:300});
+S3.upd=(tl,t)=>{tm3.textContent='11:59 PM';tm3.style.fontSize='130px';
+  const u=PO(tl,0,.9);D3.set({x:lerpc(-100,330,u),y:1640,s:2.0,t,mouth:'grin',sweat:.8,walk:u<.98?t*22:null,rot:u<.98?10:0,armL:150,armR:150,lift:u<.98?Math.abs(Math.sin(t*22))*14:0});
+  fl.style.transform=`translate(${lerpc(-100,360,u)}px,${1140+Math.sin(t*22)*10}px) rotate(${(1-u)*-20}deg)`;
+  Pt3.set({x:790,y:1640,s:2.0,t,flip:-1,mouth:'flat',brow:tl>1?-.6:0,look:[-1,.4],armL:tl>1?130:20,armR:tl>1?130:20});
+  bubShow(pb3,tl,1.1);const p=PB(tl,1.7,2.0);st3.style.display=tl>1.7?'block':'none';st3.style.transform=`scale(${1.6-.6*p}) rotate(-4deg)`};
+cap(5.2,7.2,'RUN 2: *LAST-MINUTE* STRATEGY',{y:800,size:66});
+cap(7.2,8.0,'RESET.',{y:800,size:110});
+sfx(5.2,'whoosh',.6);sfx(6.4,'bonk',.8);sfx(7.0,'sad',.7);
+/* S4 final run 8.0-12.6 */
+const S4=scene(8.0,12.6,{bg:bgDots('#5B5BD6','rgba(255,255,255,.12)'),pin:.07});
+const ph=makePhone(S4.root);const add=buildAdd(ph.app);
+const tm4=el(`<div style="position:absolute;left:60px;top:150px;width:860px;font:900 120px Inter;color:#fff;font-variant-numeric:tabular-nums">00:00.00</div>`,S4.root);
+const tap=el(`<div class="card2" style="left:60px;top:300px;width:860px;padding:8px 20px;font-size:50px;background:#07131a;color:#3cffa0;border-color:#3cffa0;text-align:left">TAPS: <span class="tp">0</span> / 3</div>`,S4.root);
+const touch=new Touch(ph.ovl);
+const dd=el(`<div class="dd" style="opacity:0"><div>Hourly</div><div>Daily</div><div>Weekly</div><div>Monthly</div><div class="sel">Yearly</div><div>Custom</div></div>`,ph.ovl);
+const sc2=add.pos('c4')-250;
+const yOf=(k,off=0)=>90+add.pos(k)-sc2+off;
+S4.upd=(tl,t)=>{
+  ph.place(150,430,1.5,0);
+  const taps=[[.6,'rsw',332],[1.5,'ffield',195],[2.4,'dd',195]];
+  const n=taps.filter(x=>tl>=x[0]+.2).length;tap.querySelector('.tp').textContent=n;
+  const fin=tl>3.0;tm4.textContent=fmt(fin?7.31:Math.min(7.31,tl*2.4));tm4.style.color=fin?'#3cffa0':'#fff';
+  add.upd({scroll:sc2,chips:[{n:'My Love',p:1}],msgText:'Happy anniversary ❤️',dateText:'Sat, 14 Jun',timeText:'9:00 AM',repeat:tl>.7?1:0,fq:P(tl,.7,1.0),freq:tl>2.5?'Yearly':'Daily'});
+  let tp=0,ty=0,tx=0;taps.forEach(([t0,k,x])=>{const p=(tl-t0)/.4;if(p>0&&p<1){tp=p;tx=x;ty=k==='dd'?(yOf('ffield',-2)-304)+8+48*4+24:yOf(k,add[k].offsetHeight/2)}});
+  touch.at(tx,ty,tp);
+  const ddp=P(tl,1.5,1.7)*(1-P(tl,2.7,2.85));dd.style.left='32px';dd.style.width='326px';dd.style.top=(yOf('ffield',-2)-304)+'px';dd.style.opacity=ddp;dd.style.transformOrigin='bottom';dd.style.transform=`scaleY(${.85+.15*ddp})`;
+};
+cap(10.6,12.6,'YEARLY REPEAT:|~3 TAPS.~',{y:1390,size:84});
+cap(8.0,10.6,'FINAL RUN. *GO!*',{y:1390,size:84});
+sfx(8.0,'beep',1);sfx(8.0,'zoom',.5);sfx(8.6,'pop',1);sfx(9.5,'pop',1);sfx(10.4,'pop',1);sfx(11.0,'ding',1);sfx(11.05,'sparkle',1);
+/* S5 WR 12.6-14.7 */
+const S5=scene(12.6,14.7,{bg:bgGrad('#ffd23f','#ff9a1f'),pin:.09});
+const rr5=rays(S5.root,'rgba(255,255,255,.35)');
+const D5=new Ch(S5.root,{color:'#5B8CFF',acc:['spikes','cap'],seed:1});
+const Pt5=new Ch(S5.root,{color:'#ff9fbd',acc:['bun'],seed:3});
+const tr=el(`<div class="emo" style="position:absolute;left:390px;top:480px;font-size:300px;line-height:1">🏆</div>`,S5.root);
+const n5=notif(S5.root,{title:'Sent to My Love',text:'Happy anniversary ❤️',when:'9:00 AM',width:380});
+S5.upd=(tl,t)=>{rr5(t);
+  D5.set({x:300,y:1640,s:2.0,t,mouth:'grin',armL:150,armR:150,lift:Math.abs(Math.sin(tl*8))*40});
+  Pt5.set({x:790,y:1640,s:2.0,t,flip:-1,mouth:'grin',cheeks:1,armL:150,armR:150,lift:Math.abs(Math.sin(tl*8+1))*40});
+  tr.style.transform=`scale(${.6+.4*PB(tl,0,.4)}) rotate(${Math.sin(tl*6)*6}deg)`;
+  const p=PB(tl,.5,.9);n5.style.transform=`translate(${(1080-380*1.8)/2-60}px,${lerpc(-300,740,p)}px) scale(1.8)`;n5.style.opacity=clamp(p*3)};
+cap(12.6,14.7,'NEW *WORLD RECORD*',{y:140,size:100});
+sfx(12.6,'cheer',1);sfx(12.6,'sparkle',1);sfx(12.9,'ding',.9);burst(12.7,540,900,['🎉','🏆','❤️','✨'],{n:14,seed:8});flash(12.6,.3);
+endTag(14.7,1.9);
+window.__ready=whenReady();window.render=render;
+</script>

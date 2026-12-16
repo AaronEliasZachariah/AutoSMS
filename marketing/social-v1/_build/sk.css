@@ -1,0 +1,19 @@
+@font-face{font-family:"Inter";src:url("file:///workspace/tools/fonts/Inter[opsz,wght].ttf");font-weight:100 900;}
+html,body{background:#000}
+#stage{background:#111}
+#cam{position:absolute;inset:0;transform-origin:50% 50%;overflow:hidden}
+.scene{position:absolute;inset:0;overflow:hidden}
+.kc{position:absolute;left:60px;width:860px;text-align:center;font-family:"Inter","Emo",sans-serif;font-weight:900;color:#fff;
+  -webkit-text-stroke:var(--sw,16px) #000;paint-order:stroke fill;letter-spacing:-.015em;line-height:1.04;text-transform:uppercase;pointer-events:none;
+  text-shadow:0 7px 0 rgba(0,0,0,.55)}
+.kc .cw{display:inline-block;will-change:transform;white-space:pre}
+.kc .y{color:#FFE14A}.kc .r{color:#FF5470}.kc .g{color:#5CFF9D}.kc .c{color:#6FE3FF}
+.emo{font-family:"Emo"}
+.bub{position:absolute;background:#fff;color:#14123F;border:6px solid #1d1233;border-radius:42px;padding:22px 30px;font-family:"Inter","Emo",sans-serif;font-weight:800;line-height:1.12;letter-spacing:-.01em;box-shadow:0 8px 0 rgba(0,0,0,.25)}
+.bub .tail{position:absolute;width:36px;height:36px;background:#fff;border:6px solid #1d1233;border-top:none;border-left:none;transform:rotate(45deg)}
+.bub.dark{background:#1d1233;color:#fff;border-color:#fff}.bub.dark .tail{background:#1d1233;border-color:#fff}
+.bub.green{background:#34C759;color:#fff}.bub.green .tail{background:#34C759}
+.bub.blue{background:#2f80ff;color:#fff}.bub.blue .tail{background:#2f80ff}
+.card2{position:absolute;background:#fff;border:6px solid #1d1233;border-radius:30px;box-shadow:0 10px 0 rgba(0,0,0,.28);font-family:"Inter","Emo",sans-serif;color:#14123F;font-weight:800}
+.hudtxt{font-family:"Inter",sans-serif;font-weight:900}
+.flash{position:absolute;inset:0;background:#fff;pointer-events:none}

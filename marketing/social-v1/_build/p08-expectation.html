@@ -1,0 +1,59 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="sk.css"></head><body><div id="stage"></div>
+<script src="common.js"></script><script src="sk.js"></script>
+<script>
+const DUR=16.4;window.DUR=DUR;
+/* split layout: top 0-940 expectation, bottom 980-1920 reality */
+const SC=scene(0,14.5,{bg:'#111',pin:0});
+const topH=el(`<div style="position:absolute;left:0;top:0;width:1080px;height:940px;overflow:hidden;background:${bgGrad('#b8f0ff','#e8fbff')}"></div>`,SC.root);
+const bot=el(`<div style="position:absolute;left:0;top:980px;width:1080px;height:940px;overflow:hidden;background:${bgGrad('#4a3a6a','#2a2040')}"></div>`,SC.root);
+el(`<div style="position:absolute;left:0;top:940px;width:1080px;height:40px;background:#fff"></div>`,SC.root);
+const labT=el(`<div class="kc" style="left:60px;width:420px;top:150px;font-size:56px;--sw:0;color:#0a7a3a;text-align:left;text-shadow:none;background:#fff;border:6px solid #0a7a3a;border-radius:20px;padding:6px 20px;width:auto">EXPECTATION</div>`,SC.root);
+const labB=el(`<div class="kc" style="left:60px;top:1000px;font-size:56px;--sw:0;color:#fff;text-align:left;text-shadow:none;background:#c4284a;border:6px solid #fff;border-radius:20px;padding:6px 20px;width:auto">REALITY</div>`,SC.root);
+el(`<div style="position:absolute;left:0;top:1560px;width:1080px;height:360px;background:#2a2040"></div>`,bot);
+// characters
+const E=new Ch(topH,{color:'#5B8CFF',acc:['spikes','shades','tie'],seed:1});
+const R=new Ch(bot,{color:'#5B8CFF',acc:['spikes','towel'],seed:1});
+const Ep=new Ch(topH,{color:'#ff9fbd',acc:['bun'],seed:3});
+// props
+const eP=el(`<div class="emo" style="position:absolute;left:0;top:0;font-size:150px;line-height:1"></div>`,topH);
+const rP=el(`<div class="emo" style="position:absolute;left:0;top:0;font-size:150px;line-height:1"></div>`,bot);
+const eB=bub(topH,'<span class=bt>.</span>',{x:60,y:250,w:520,size:50,tail:'b',tx:300});
+const rB=bub(bot,'<span class=bt>.</span>',{x:60,y:110,w:520,size:50,cls:'dark',tail:'b',tx:300});
+const eC=el(`<div class="card2" style="left:480px;top:60px;width:520px;padding:16px;font-size:44px"></div>`,topH);
+const rC=el(`<div class="card2" style="left:480px;top:290px;width:520px;padding:16px;font-size:44px;background:#fff0f3"></div>`,bot);
+const ROUNDS=[
+ {t0:0,t1:3.4,title:'REMEMBERING *BIRTHDAYS*',eC:'🎂 Mum · 9:00 AM ✓',rC:'🎂 Mum · yesterday ✗',eB:'Happy birthday, Mum! 🎂',rB:'oh no. oh NO.',ep:'🎁',rp:'📆',em:'grin',rm:'scream'},
+ {t0:3.4,t1:6.8,title:'REPLYING *PROMPTLY*',eC:'💬 reply · 2 seconds',rC:'💬 reply · 3 weeks',eB:'Sure! See you at 7 😊',rB:'sorry just saw this 🙃',ep:'⚡',rp:'🕸️',em:'grin',rm:'smug'},
+ {t0:6.8,t1:10.2,title:'PAYING RENT *ON TIME*',eC:'🏠 Rent · on time',rC:'🏠 Rent · 11:59 PM, in a towel',eB:'Done. Early, even.',rB:'is it the 1st already??',ep:'💼',rp:'🚿',em:'smug',rm:'o'}
+];
+SC.upd=(t)=>{
+  const r=ROUNDS.find(x=>t>=x.t0&&t<x.t1);
+  if(r){const tl=t-r.t0;const p=PB(tl,0,.3);
+    E.set({x:300,y:780,s:1.35,t,mouth:r.em,brow:-.2,armR:tl>.6?150:20,armL:20,lift:tl>1.2?Math.abs(Math.sin((tl-1.2)*7))*14:0,cheeks:0,vis:1});
+    Ep.set({x:780,y:780,s:1.4,t,flip:-1,mouth:'grin',cheeks:1,armL:20,armR:20,vis:r.t0===0||r.t0===3.4||1});
+    R.set({x:300,y:760,s:1.35,t,mouth:r.rm,eyeS:1.15,brow:1,browY:6,sweat:1,armL:tl>.6?150:20,armR:tl>.6?150:30,rot:Math.sin(t*30)*(r.rm==='scream'?3:0),vis:1});
+    eP.textContent=r.ep;rP.textContent=r.rp;eP.style.transform=`translate(720px,${400+Math.sin(t*3)*10}px) scale(${p})`;rP.style.transform=`translate(720px,${520+Math.sin(t*3)*10}px) scale(${p})`;
+    eC.textContent=r.eC;rC.textContent=r.rC;eC.style.transform=`scale(${.6+.4*PB(tl,.2,.5)})`;rC.style.transform=`scale(${.6+.4*PB(tl,.35,.65)})`;
+    eB.querySelector('.bt').textContent=r.eB;rB.querySelector('.bt').textContent=r.rB;
+    bubShow(eB,tl,.8,3.2);bubShow(rB,tl,1.4,3.2);
+    Ep.root.style.display='none';
+  }
+  // after 10.2: AutoSMS twist (reality turns cool)
+  if(t>=10.2){const tl=t-10.2;
+    R.set({x:300,y:760,s:1.35,t,mouth:'smug',brow:-.3,look:[.4,0],armL:20,armR:130,hold:{k:'e',e:'☕',size:100,hand:'R',dy:-10},sweat:0,vis:1,eyeS:1});
+    E.set({x:300,y:780,s:1.35,t,mouth:'flat',brow:-.4,look:[0,.5],armL:20,armR:20,vis:1});
+    rP.textContent='✅';rP.style.transform=`translate(720px,${520}px) scale(${PB(tl,.3,.6)})`;eP.textContent='😐';eP.style.transform=`translate(720px,400px) scale(${PB(tl,.9,1.3)})`;
+    eC.textContent='…same energy.';eC.style.transform=`scale(${PB(tl,.9,1.2)})`;rC.textContent='🔔 Sent ✓ · Mum · Landlord · Sam';rC.style.transform=`scale(${.6+.4*PB(tl,.3,.6)})`;
+    eB.style.display='none';rB.style.display='none';
+  }
+};
+ROUNDS.forEach(r=>{cap(r.t0,r.t1,r.title,{y:830,size:62});});
+cap(10.2,12.0,'REALITY, *WITH AUTOSMS*:',{y:830,size:62});
+cap(12.0,14.5,'STILL IN A TOWEL.|BUT ~ON TIME.~',{y:830,size:70});
+ROUNDS.forEach((r,i)=>{sfx(r.t0,'whoosh',.5);sfx(r.t0+.3,'pop',.8);sfx(r.t0+.8,'pop',.7);sfx(r.t0+1.4,i===0?'gasp':'bonk',.8);sfx(r.t0+1.5,'sad',.4);});
+sfx(10.2,'scratch',.6);sfx(10.5,'ding',1);sfx(10.55,'sparkle',.8);sfx(11.1,'cheer',.4);sfx(12.1,'bonk',.8);
+music(0,14.5,'bounce',.8);shake(1.4,.3,10);shake(4.8,.3,10);shake(8.2,.3,10);punch(10.2,.08);flash(10.2,.2);
+burst(10.6,300,1300,['✅','✨','☕'],{n:8,seed:6});
+endTag(14.5,1.9);
+window.__ready=whenReady();window.render=render;
+</script>

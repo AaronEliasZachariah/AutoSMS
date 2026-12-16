@@ -1,0 +1,99 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body><div id="stage"></div>
+<script src="common.js"></script><script>
+const F=new URLSearchParams(location.search).get('f')||'l';   // l = 1920x1080, s = 1080x1080
+const L16=F==='l';const W=L16?1920:1080,H=1080;const st=fitStage(W,H);
+const wipe=(e,p)=>{e.style.clipPath=L16?`inset(0 0 0 ${(1-p)*100}%)`:`inset(${(1-p)*100}% 0 0 0)`};
+const show=(e,on)=>{e.style.display=on?'block':'none'};
+const T={ // scene start times
+  c1:2.9,c2:5.8,c3:8.7,e:11.6};
+const abs=(parent,css,html='')=>el(`<div class="abs" style="${css}">${html}</div>`,parent);
+
+/* ===== Intro ===== */
+const I=el(`<div class="fill bg-light"></div>`,st);
+const hI=abs(I,L16?'left:110px;top:250px;width:1050px;font-size:132px;line-height:1.02':'left:0;width:1080px;top:70px;text-align:center;font-size:118px;line-height:1.02','');hI.className+=' h';
+kin(hI,'Schedule texts. | *Forget* *the* *rest.*');
+const tickI=abs(I,L16?'left:110px;top:640px;display:flex;gap:16px;font-size:42px':'left:0;width:1080px;top:380px;display:flex;gap:14px;justify-content:center;font-size:32px',
+  ['Free','No ads','No account'].map(x=>`<span class="tagchip" style="text-transform:none;font-size:1em;letter-spacing:0">${IC.check.replace('<svg','<svg width="30" height="30" style="color:#5B5BD6"')}${x}</span>`).join(''));
+const phI=makePhone(I);const mI=buildMain(phI.app,[{...DATA.mum},{...DATA.land},{...DATA.team}]);
+const SI=L16?1.62:1.5;
+
+/* ===== Case 1: birthdays ===== */
+const C1=el(`<div class="fill bg-light"></div>`,st);
+const tag1=abs(C1,L16?'left:110px;top:210px;font-size:36px':'left:70px;top:56px;font-size:30px',`<span class="tagchip"><span class="emo">🎂</span> Birthdays</span>`);
+const h1=abs(C1,L16?'left:110px;top:300px;width:900px;font-size:132px;line-height:1.0':'left:70px;top:108px;width:940px;font-size:96px;line-height:1.0');h1.className+=' h';
+kin(h1,'Never miss | a *birthday.*');
+const s1=abs(C1,L16?'left:110px;top:640px;width:860px;font-size:50px;font-weight:600;color:#46464F;line-height:1.25;letter-spacing:-.01em':'left:70px;top:315px;width:940px;font-size:40px;font-weight:600;color:#46464F;letter-spacing:-.01em',(L16?'Schedule it once.<br>It texts every year.':'Schedule it once. It texts every year.'));
+const photo1=abs(C1,L16?'left:1010px;top:40px;width:800px;height:1000px;border-radius:56px;overflow:hidden;box-shadow:0 40px 90px rgba(58,56,176,.35)':'left:140px;top:405px;width:800px;height:660px;border-radius:48px;overflow:hidden;box-shadow:0 40px 90px rgba(58,56,176,.35)',
+  `<img id="p1" src="img/life-birthday.jpg" style="width:100%;height:100%;object-fit:cover;object-position:50% ${L16?'35':'46'}%;transform-origin:50% 40%">`);
+const n1=notif(C1,{title:'Sent to Mum',text:'Happy birthday Mum 🎂 Love you!',width:380});
+const pill1=abs(C1,'',sentPill(L16?54:46));
+const N1S=L16?1.9:1.7;
+
+/* ===== Case 2: reminders ===== */
+const C2=el(`<div class="fill" style="background:#fff"></div>`,st);
+abs(C2,L16?'left:0;top:0;width:1920px;height:1080px;overflow:hidden':'left:0;top:0;width:1080px;height:1080px;overflow:hidden',
+  `<img id="p2" src="img/life-team-manager.jpg" style="position:absolute;${L16?'left:0;top:0;width:1920px;height:1080px':'left:-660px;top:0;width:1935px;height:1080px'};transform-origin:70% 50%">`);
+abs(C2,L16?'left:0;top:0;width:1560px;height:1080px;background:linear-gradient(90deg,rgba(255,255,255,.96) 0%,rgba(255,255,255,.93) 55%,rgba(255,255,255,0) 100%)':'left:0;bottom:0;width:1080px;height:560px;background:linear-gradient(0deg,rgba(255,255,255,.97) 0%,rgba(255,255,255,.93) 55%,rgba(255,255,255,0) 100%)');
+const tag2=abs(C2,L16?'left:110px;top:120px;font-size:36px':'left:70px;top:660px;font-size:30px',`<span class="tagchip"><span class="emo">⏰</span> Reminders</span>`);
+const h2=abs(C2,L16?'left:110px;top:205px;width:1100px;font-size:108px;line-height:1.02':'left:70px;top:725px;width:940px;font-size:92px;line-height:1.0');h2.className+=' h';
+kin(h2,'Weekly reminders | on *autopilot.*');
+const s2=abs(C2,L16?'left:110px;top:455px;width:800px;font-size:50px;font-weight:600;color:#46464F;line-height:1.25;letter-spacing:-.01em':'left:70px;top:935px;width:940px;font-size:40px;font-weight:600;color:#46464F;letter-spacing:-.01em','Set it once. Your whole team gets the text.');
+const n2=notif(C2,{title:'Sent to Alex, Priya, Jordan',text:'Reminder: shift starts 7am tomorrow',width:380});
+const pill2=abs(C2,'',sentPill(L16?50:42,'Sent automatically'));
+const N2S=L16?1.95:1.55;
+
+/* ===== Case 3: rent & bills ===== */
+const C3=el(`<div class="fill bg-brand on-brand"></div>`,st);
+const tag3=abs(C3,L16?'left:110px;top:210px;font-size:36px':'left:70px;top:56px;font-size:30px',`<span class="tagchip dark"><span class="emo">🏠</span> Rent &amp; bills</span>`);
+const h3=abs(C3,L16?'left:110px;top:300px;width:900px;font-size:132px;line-height:1.0;color:#fff':'left:70px;top:118px;width:940px;font-size:104px;line-height:1.0;color:#fff');h3.className+=' h';
+kin(h3,'Rent day, | *handled.*');
+const s3=abs(C3,L16?'left:110px;top:640px;width:860px;font-size:50px;font-weight:600;color:rgba(255,255,255,.88);line-height:1.25;letter-spacing:-.01em':'left:70px;top:325px;width:940px;font-size:40px;font-weight:600;color:rgba(255,255,255,.88);letter-spacing:-.01em','Weekly, monthly or any day you pick.');
+const ph3=makePhone(C3);const m3=buildMain(ph3.app,[{...DATA.land},{...DATA.team},{...DATA.mum}]);m3.upd({p:[1,1,1]});
+const S3=L16?1.72:1.42;
+const n3=notif(C3,{title:'Sent to Landlord',text:'Rent sent for this week',width:380});
+const pill3=abs(C3,'',sentPill(L16?54:44));
+const N3S=L16?1.9:1.7;
+
+/* ===== End ===== */
+const E=el(`<div class="fill"></div>`,st);const end=endCard(E,L16?'l':'s',{w:W,h:H});
+
+function sceneIn(e,t,t0){show(e,t>=t0);wipe(e,P(t,t0,t0+.5))}
+function pop(e,t,t0,dy=40){const p=PO(t,t0,t0+.5);e.style.opacity=p;e.style.transform=`translateY(${(1-p)*dy}px)`}
+
+window.__render=function(t){
+  /* Intro */
+  show(I,t<3.5);
+  kinT(hI,t,.15,{stag:.1,dur:.6});
+  pop(tickI,t,1.5,30);
+  const pe=PO(t,.5,1.3);
+  if(L16)phI.place(1130,lerp(1100,110,pe)+Math.sin(t*1.3)*4,SI,0);else phI.place((W-410*SI)/2,lerp(1100,500,pe)+Math.sin(t*1.3)*4,SI,0);
+  mI.upd({p:[PO(t,1.2,1.6),PO(t,1.45,1.85),PO(t,1.7,2.1)]});
+  /* Case 1 */
+  sceneIn(C1,t,T.c1);const a=t-T.c1;
+  pop(tag1,t,T.c1+.2,20);kinT(h1,t,T.c1+.3,{stag:.1,dur:.55});pop(s1,t,T.c1+.9,24);
+  const pp=PO(a,.2,.85);photo1.style.transform=L16?`translateX(${(1-pp)*400}px)`:`translateY(${(1-pp)*300}px)`;photo1.style.opacity=clamp(pp*2);
+  $('#p1').style.transform=`scale(${1+.06*L(a,0,3)})`;
+  const q1=PB(a,.85,1.4);
+  const n1x=L16?890:(W-380*N1S)/2, n1y=L16?110:425;
+  n1.style.transform=`translate(${n1x}px,${lerp(L16?-300:-300,n1y,q1)}px) scale(${N1S})`;n1.style.opacity=clamp(q1*3);
+  const r1=PB(a,1.3,1.75);pill1.style.transform=`translate(${n1x+380*N1S-(L16?400:340)}px,${n1y+n1.offsetHeight*N1S-(L16?22:20)}px) scale(${.6+.4*r1})`;pill1.style.opacity=clamp(r1*2.5);
+  /* Case 2 */
+  sceneIn(C2,t,T.c2);const b=t-T.c2;
+  pop(tag2,t,T.c2+.2,20);kinT(h2,t,T.c2+.3,{stag:.1,dur:.55});pop(s2,t,T.c2+.95,24);
+  $('#p2').style.transform=`scale(${1+.05*L(b,0,3)})`;
+  const q2=PB(b,.9,1.45);const n2x=L16?110:(W-380*N2S)/2-200,n2y=L16?640:60;
+  n2.style.transform=`translate(${n2x}px,${lerp(L16?1300:-300,n2y,q2)}px) scale(${N2S})`;n2.style.opacity=clamp(q2*3);
+  const r2=PB(b,1.35,1.8);pill2.style.transform=`translate(${n2x+(L16?380*N2S-640:380*N2S-470)}px,${n2y+n2.offsetHeight*N2S-(L16?24:20)}px) scale(${.6+.4*r2})`;pill2.style.opacity=clamp(r2*2.5);
+  /* Case 3 */
+  sceneIn(C3,t,T.c3);const c=t-T.c3;
+  pop(tag3,t,T.c3+.2,20);kinT(h3,t,T.c3+.3,{stag:.1,dur:.55});pop(s3,t,T.c3+.9,24);
+  const pc=PO(c,.2,.9);
+  if(L16)ph3.place(1090,lerp(1150,70,pc),S3,0);else ph3.place((W-410*S3)/2,lerp(1300,505,pc),S3,0);
+  const q3=PB(c,.95,1.5);const n3x=L16?800:(W-380*N3S)/2,n3y=L16?110:430;
+  n3.style.transform=`translate(${n3x}px,${lerp(L16?-300:-300,n3y,q3)}px) scale(${N3S})`;n3.style.opacity=clamp(q3*3);
+  const r3=PB(c,1.4,1.85);pill3.style.transform=`translate(${L16?n3x+380*N3S-400:n3x+40}px,${n3y+n3.offsetHeight*N3S-(L16?22:18)}px) scale(${.6+.4*r3})`;pill3.style.opacity=clamp(r3*2.5);
+  /* End */
+  sceneIn(E,t,T.e);end.upd(Math.max(0,t-T.e-.3));
+};
+window.__ready=whenReady();
+</script></body></html>

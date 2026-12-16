@@ -1,0 +1,105 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="sk.css"></head><body><div id="stage"></div>
+<script src="common.js"></script><script src="sk.js"></script>
+<script>
+const DUR=17;window.DUR=DUR;
+/* S1 hook 0-2.4 : friend text + "I'll reply later" */
+const S1=scene(0,2.4,{bg:bgDots('#3ec46d','rgba(255,255,255,.16)')});
+const M1=new Ch(S1.root,{color:'#4fa3ff',acc:['curl'],seed:4});
+const m1=bub(S1.root,'hey!! are you free saturday?? 👀',{x:90,y:430,w:700,size:60,tail:null});
+const m2=bub(S1.root,'omg yes!! will reply properly later 👍',{x:200,y:730,w:690,size:60,cls:'blue',tail:null});
+const SK1=new Ch(S1.root,{color:'#efe7d0',eyes:'dark',acc:['ribs'],seed:6});
+const webh=el(`<div style="position:absolute;left:0;top:0;width:700px;height:700px;opacity:.8"><svg viewBox="0 0 200 200" width="700" height="700" fill="none" stroke="#ddd" stroke-width="2"><path d="M0 0 L200 0 M0 0 L0 200 M0 0 L160 160 M0 0 L200 90 M0 0 L90 200"/><path d="M40 0 Q35 35 0 40 M85 0 Q70 70 0 85 M130 0 Q100 100 0 130 M170 0 Q130 130 0 170"/></svg></div>`,S1.root);
+const pgs=[...Array(8)].map((_,i)=>el(`<div class="card2" style="width:300px;height:340px;border-radius:24px;text-align:center;overflow:hidden"><div style="background:#ff3b5c;color:#fff;font-size:50px;padding:10px">${['MAR','JUN','SEP','DEC','MAR','JUN','SEP','DEC'][i]}</div><div style="font-size:170px;line-height:220px">${(i*9+3)%28+1}</div></div>`,S1.root));
+const yrs=el(`<div class="card2" style="left:130px;top:520px;width:820px;padding:26px;font-size:120px;text-align:center;background:#111;color:#fff;border-color:#fff">3 YEARS LATER</div>`,S1.root);
+const wait=[['hello?',120,430,'#fff','#14123F'],['??',420,560,'#fff','#14123F'],['you alive?',150,700,'#fff','#14123F'],['hello???',400,850,'#fff','#14123F'],['ok rude',120,990,'#fff','#14123F']].map(([tx,x,y])=>bub(S1.root,tx,{x,y,w:null,size:64,tail:null}));
+S1.upd=(t)=>{
+  const h=HOOK;
+  [m1,m2,yrs,webh].forEach(e=>e.style.display='none');M1.root.style.display='none';SK1.root.style.display='none';pgs.forEach(e=>e.style.display='none');wait.forEach(e=>e.style.display='none');
+  if(h==='a'){M1.set({x:490,y:1500,s:2.0,t,mouth:t<1.2?'smile':'smug',brow:t<1.2?0:-.4,look:[0,.5],armR:t<1.2?125:100,armL:20,hold:{k:'phone',col:'#fff'},lift:t>1.2&&t<1.4?arc((t-1.2)/.2,30):0});
+    bubShow(m1,t,.1);bubShow(m2,t,.9);}
+  if(h==='b'){webh.style.display='block';SK1.set({x:490+Math.sin(t*40)*(t>1.8?6:0),y:2150,s:3.2*(1+t*.05),t,mouth:'flat',look:[.2,.6],armR:60,armL:30,shadow:0,eyeS:1});}
+  if(h==='c'){M1.set({x:490,y:1500,s:2.0,t,mouth:'smile',look:[0,.5],armR:125,armL:20,hold:{k:'phone',col:'#fff'}});
+    pgs.forEach((e,i)=>{const u=t*1.0-i*.17;if(u<0||u>1.0)return;e.style.display='block';e.style.transform=`translate(${1100-u*1400+Math.sin(i*3)*60}px,${450+(i*150)%800}px) rotate(${u*600}deg)`});
+    if(t>1.0){yrs.style.display='block';yrs.style.transform=`scale(${.6+.4*PB(t,1,1.25)})`}}
+  if(h==='d'){M1.set({x:490,y:1560,s:1.7,t,mouth:'smug',look:[0,.5],armR:125,armL:20,hold:{k:'phone',col:'#fff'},flip:1});
+    wait.forEach((e,i)=>{bubShow(e,t,.1+i*.38);e.style.background='#fff'})}
+};
+cap(0,2.4,'ME: “I’LL REPLY *LATER*”',{y:150,size:96,v:'a'});
+cap(0,2.4,'ME, STILL ABOUT TO REPLY TO YOUR TEXT FROM *2019*',{y:150,size:70,v:'b'});
+cap(0,1.0,'ME: “I’LL REPLY *LATER*”',{y:150,size:92,v:'c'});
+cap(1.0,2.4,'*ALSO ME:*',{y:150,size:110,v:'c'});
+cap(0,2.4,'THEM, WAITING SINCE *MARCH*:',{y:150,size:84,v:'d'});
+sfx(.1,'pop',1,'a');sfx(.9,'pop',1,'a');sfx(1.2,'whoosh',.5,'a');
+sfx(0,'sad',.7,'b');sfx(1.8,'boing',.5,'b');
+for(let i=0;i<5;i++)sfx(.1+i*.38,'pop',.8,'d');sfx(1.9,'sad',.5,'d');
+for(let i=0;i<6;i++)sfx(.1+i*.17,'whoosh',.4,'c');sfx(1.0,'thud',1,'c');
+music(0,2.4,'bounce',.8);
+/* S2 calendar flying 2.4-6.2 */
+const S2=scene(2.4,6.2,{bg:bgDots('#7a6cf2','rgba(255,255,255,.14)'),pin:.07});
+const sl=speedLines(S2.root,'rgba(255,255,255,.35)');
+const M2=new Ch(S2.root,{color:'#4fa3ff',acc:['curl'],seed:4});
+const pages=[...Array(14)].map((_,i)=>el(`<div class="card2" style="width:260px;height:300px;border-radius:24px;text-align:center;overflow:hidden"><div style="background:#ff3b5c;color:#fff;font-size:44px;padding:10px">${['MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC','JAN','FEB','MAR','APR'][i]}</div><div style="font-size:150px;line-height:200px">${(i*7+3)%28+1}</div></div>`,S2.root));
+const big=el(`<div class="card2" style="left:190px;top:420px;width:700px;padding:26px;font-size:96px;text-align:center;background:#111;color:#fff;border-color:#fff">3 DAYS LATER</div>`,S2.root);
+const webs=el(`<div style="position:absolute;left:0;top:0;width:520px;height:520px;opacity:0"><svg viewBox="0 0 200 200" width="520" height="520" fill="none" stroke="#fff" stroke-width="2.5"><path d="M0 0 L200 0 M0 0 L0 200 M0 0 L160 160 M0 0 L200 90 M0 0 L90 200"/><path d="M40 0 Q35 35 0 40 M85 0 Q70 70 0 85 M130 0 Q100 100 0 130"/></svg></div>`,S2.root);
+S2.upd=(tl,t)=>{sl(t);
+  M2.set({x:490,y:1520,s:2.0,t,mouth:'flat',brow:0,look:[0,.7],armR:125,armL:20,hold:{k:'phone',col:'#fff'},sy:1-.0,});
+  pages.forEach((e,i)=>{const u=(tl-i*.2);const on=u>0&&u<1.2;e.style.display=on?'block':'none';if(!on)return;
+    const x=1100-u/1.2*1400+Math.sin(i*3)*60,y=400+((i*173)%700)+Math.sin(u*8)*30;e.style.transform=`translate(${x}px,${y}px) rotate(${u*500}deg)`});
+  const k=tl<1.2?'3 DAYS LATER':tl<2.4?'3 WEEKS LATER':'3 YEARS LATER';big.textContent=k;
+  big.style.display=tl>.3?'block':'none';const q=(tl<1.2?tl:tl<2.4?tl-1.2:tl-2.4);big.style.transform=`scale(${.7+.3*PB(q,0,.25)})`;
+  webs.style.opacity=clamp((tl-2.0)*2);
+  M2.root.style.filter=tl>2.2?`grayscale(${clamp((tl-2.2)*1.2)})`:'none';
+};
+cap(2.4,6.2,'MEANWHILE…',{y:170,size:100});
+for(let i=0;i<8;i++)sfx(2.5+i*.45,'whoosh',.4);sfx(3.7,'tick',1);sfx(4.9,'tick',1);
+/* S3 skeleton 6.2-10.4 */
+const S3=scene(6.2,10.4,{bg:bgGrad('#1a1a2e','#3a2a4a'),pin:.08});
+floor(S3.root,1480,'rgba(255,255,255,.06)');
+const SK=new Ch(S3.root,{color:'#efe7d0',eyes:'dark',acc:['ribs'],seed:6});
+const web2=el(`<div style="position:absolute;left:0;top:0;width:620px;height:620px;opacity:.7"><svg viewBox="0 0 200 200" width="620" height="620" fill="none" stroke="#ddd" stroke-width="2"><path d="M0 0 L200 0 M0 0 L0 200 M0 0 L160 160 M0 0 L200 90 M0 0 L90 200"/><path d="M40 0 Q35 35 0 40 M85 0 Q70 70 0 85 M130 0 Q100 100 0 130 M170 0 Q130 130 0 170"/></svg></div>`,S3.root);
+const web3=el(`<div style="position:absolute;right:0;top:300px;width:420px;height:420px;opacity:.6;transform:scaleX(-1)">${web2.innerHTML}</div>`,S3.root);
+web3.firstChild.setAttribute('width',420);web3.firstChild.setAttribute('height',420);
+const tum=el(`<div class="kc" style="left:-300px;top:1260px;width:200px;font-size:140px;--sw:0;text-shadow:none">🌵</div>`,S3.root);
+const dust=bub(S3.root,'hey… sorry for the late reply',{x:90,y:560,w:700,size:60,cls:'blue',tail:null});
+const fr=bub(S3.root,'?',{x:700,y:420,w:150,size:100,tail:null});
+const fr2=bub(S3.root,'who is this',{x:520,y:350,w:420,size:56,tail:null});
+const old=new Ch(S3.root,{color:'#4fa3ff',acc:['beard','glasses'],seed:4});
+S3.upd=(tl,t)=>{
+  SK.set({x:380,y:1500,s:2.1,t,mouth:'flat',look:[.3,.6],armR:128,armL:30,hold:{k:'phone',col:'#aee6ff'},sx:1,sy:1,blink:0});
+  tum.style.transform=`translateX(${tl*300}px) rotate(${tl*200}deg)`;
+  bubShow(dust,tl,2.2);
+  old.set({x:880,y:1500,s:1.3,t,flip:-1,mouth:'flat',brow:-.6,look:[-1,.2],armL:20,armR:20,vis:tl>1.2,sy:1,rot:0});
+  bubShow(fr2,tl,1.9);
+  fr.style.display='none';
+};
+cap(6.2,8.0,'ME, STILL *THINKING* ABOUT IT:',{y:170,size:80});
+cap(8.0,10.4,'THEM: ^LEFT ON READ^',{y:170,size:86});
+sfx(6.2,'whoosh',.5);sfx(7.6,'boing',.4);sfx(8.4,'pop',.8);sfx(8.0,'sad',.6);sfx(9.6,'bonk',.8);
+music(6.2,10.4,'chill',.5);
+/* S4 fix: scheduled reply 10.4-14.9 */
+const S4=scene(10.4,15.0,{bg:bgDots('#5B5BD6','rgba(255,255,255,.12)'),pin:.07});
+const ph=makePhone(S4.root);const add=buildAdd(ph.app);
+const N4=new Ch(S4.root,{color:'#4fa3ff',acc:['curl','shades'],seed:4});
+const sc1=add.pos('c2')-20;
+const F4=new Ch(S4.root,{color:'#6fd36f',acc:['bow'],seed:9});
+const fb=bub(S4.root,'FINALLY. 😭',{x:60,y:1020,w:480,size:64,tail:'b',tx:200});
+const bs=bub(S4.root,'Yes!! Free all day 🎉',{x:90,y:1100,w:620,size:56,cls:'blue',tail:null});
+const nt4=notif(S4.root,{title:'Sent to Sam',text:'Yes!! Free all day 🎉',when:'now',width:380});
+S4.upd=(tl,t)=>{
+  const mt='Yes!! Free all day 🎉';const n=Math.floor(clamp((tl-.4)/1.2)*[...mt].length);
+  ph.place(130,330,1.5,0);
+  ph.el.style.display=tl<3.0?'block':'none';
+  add.upd({scroll:tl<2.3?0:lerpc(0,add.pos('c3')-16,P(tl,2.3,2.8)),chips:[{n:'Sam',p:PB(tl,.1,.4)}],msgText:[...mt].slice(0,n).join(''),msgFocus:tl>.4&&tl<1.7,caretOn:Math.floor(t*3)%2==0,dateText:tl>2.8?'Sat, 14 Mar':'Today',timeText:tl>2.8?'10:00 AM':'9:00 AM'});
+  N4.set({x:890,y:1620,s:1.2,t,mouth:'smug',brow:-.4,look:[-1,0],armL:tl>3?150:20,armR:20});
+  const p=PB(tl,3.2,3.6);nt4.style.display=tl>3.2?'block':'none';nt4.style.transform=`translate(${(1080-380*2.3)/2-80}px,${lerpc(-300,450,p)}px) scale(2.3)`;
+  bs.style.display='none';
+  F4.set({x:300,y:1680,s:1.7,t,vis:tl>3.2,mouth:'grin',cheeks:1,armL:150,armR:150,lift:Math.abs(Math.sin((tl-3.2)*9))*30,look:[.5,0]});bubShow(fb,tl,3.7);
+};
+cap(10.4,12.6,'LET ME TRY *SOMETHING*:',{y:150,size:78});
+cap(12.6,15.0,'SCHEDULED REPLY. *SENT.*|ON TIME. EVERY TIME.',{y:150,size:70});
+sfx(10.5,'pop',.8);for(let i=0;i<16;i++)sfx(10.9+i*.075,'type',.7);sfx(12.8,'pop',.8);sfx(13.7,'ding',1);sfx(13.75,'sparkle',.8);sfx(13.7,'cheer',.4);
+burst(13.8,540,700,['🎉','💬','🙌'],{n:10,seed:3});
+music(10.4,15.0,'bounce',1);
+endTag(15.1,1.9);
+window.__ready=whenReady();window.render=render;
+</script>
