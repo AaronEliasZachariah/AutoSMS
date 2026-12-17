@@ -1,18 +1,18 @@
 batch,post_id,file,youtube_status,youtube_url,notes
 social-v1,p01,work/social-v1/out/p01-birthday.mp4,posted,https://youtube.com/shorts/kzeqD4k9C_o,
 social-v1,p03,work/social-v1/out/p03-reply-later.mp4,posted,https://youtube.com/shorts/Eka-_2Tek50,pin blocked: channel needs phone verification
-social-v1,p02,work/social-v1/out/p02-brain-vs-phone.mp4,queued,,
-social-v1,p06,work/social-v1/out/p06-2am-list.mp4,queued,,
-social-v1,p08,work/social-v1/out/p08-expectation.mp4,queued,,
-social-v1,p05,work/social-v1/out/p05-training.mp4,queued,,
-social-v1,p04,work/social-v1/out/p04-goldfish.mp4,queued,,
-social-v1,p07,work/social-v1/out/p07-speedrun.mp4,queued,,
-social-v1,p01-birthday-hook-b,work/social-v1/out/alt/p01-birthday-hook-b.mp4,queued,,
-social-v1,p01-birthday-hook-c,work/social-v1/out/alt/p01-birthday-hook-c.mp4,queued,,
-social-v1,p01-birthday-hook-d,work/social-v1/out/alt/p01-birthday-hook-d.mp4,queued,,
-social-v1,p03-reply-later-hook-b,work/social-v1/out/alt/p03-reply-later-hook-b.mp4,queued,,
-social-v1,p03-reply-later-hook-c,work/social-v1/out/alt/p03-reply-later-hook-c.mp4,queued,,
-social-v1,p03-reply-later-hook-d,work/social-v1/out/alt/p03-reply-later-hook-d.mp4,queued,,
+social-v1,p02,work/social-v1/out/p02-brain-vs-phone.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
+social-v1,p06,work/social-v1/out/p06-2am-list.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
+social-v1,p08,work/social-v1/out/p08-expectation.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
+social-v1,p05,work/social-v1/out/p05-training.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
+social-v1,p04,work/social-v1/out/p04-goldfish.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
+social-v1,p07,work/social-v1/out/p07-speedrun.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
+social-v1,p01-birthday-hook-b,work/social-v1/out/alt/p01-birthday-hook-b.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
+social-v1,p01-birthday-hook-c,work/social-v1/out/alt/p01-birthday-hook-c.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
+social-v1,p01-birthday-hook-d,work/social-v1/out/alt/p01-birthday-hook-d.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
+social-v1,p03-reply-later-hook-b,work/social-v1/out/alt/p03-reply-later-hook-b.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
+social-v1,p03-reply-later-hook-c,work/social-v1/out/alt/p03-reply-later-hook-c.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
+social-v1,p03-reply-later-hook-d,work/social-v1/out/alt/p03-reply-later-hook-d.mp4,dropped,,"dropped 17 Dec: Aaron wants business-only, no gimmicks"
 social-v2,v2-salon,work/social-v2/out/v2-salon.mp4,posted,https://youtube.com/shorts/xmGsXoCQmRw,pin blocked: channel needs phone verification
 social-v2,v1-tutor,work/social-v2/out/v1-tutor.mp4,posted,https://youtube.com/shorts/di5th1kL58k,pin blocked: channel needs phone verification
 social-v2,v3-tradie,work/social-v2/out/v3-tradie.mp4,queued,,
