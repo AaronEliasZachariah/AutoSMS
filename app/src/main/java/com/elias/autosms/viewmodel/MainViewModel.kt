@@ -1,6 +1,9 @@
 package com.elias.autosms.viewmodel
 
 import android.app.Application
+import com.elias.autosms.utils.AppPrefs
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.MediatorLiveData
 import androidx.lifecycle.MutableLiveData
@@ -26,8 +29,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         DESC
     }
 
-    private val _sortField = MutableLiveData(SortField.CREATED)
-    private val _sortDirection = MutableLiveData(SortDirection.DESC)
+    private val _sortField = MutableLiveData(SortField.entries.find { it.name == AppPrefs.sortField(application) } ?: SortField.CREATED)
+    private val _sortDirection = MutableLiveData(SortDirection.entries.find { it.name == AppPrefs.sortDirection(application) } ?: SortDirection.DESC)
 
     val allSchedules =
             MediatorLiveData<List<SmsSchedule>>().apply {
@@ -37,6 +40,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
     fun setSortOption(field: SortField, direction: SortDirection) {
+        AppPrefs.saveSort(getApplication(), field.name, direction.name)
         _sortField.value = field
         _sortDirection.value = direction
     }
@@ -81,8 +85,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Toggle a schedule's enabled state
+    private val toggles = Mutex()
+
     fun toggleSchedule(id: Long, enabled: Boolean) {
-        viewModelScope.launch { repository.updateEnabled(id, enabled) }
+        viewModelScope.launch { toggles.withLock { repository.updateEnabled(id, enabled) } }
     }
 
     // Delete a schedule

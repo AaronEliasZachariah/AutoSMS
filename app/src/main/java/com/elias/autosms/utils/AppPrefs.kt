@@ -30,23 +30,29 @@ object AppPrefs {
     fun wasSmsPermissionAsked(context: Context) = prefs(context).getBoolean(KEY_SMS_PERMISSION_ASKED, false)
     fun setSmsPermissionAsked(context: Context) = prefs(context).edit { putBoolean(KEY_SMS_PERMISSION_ASKED, true) }
 
-    /**
-     * True after the user denied SEND_SMS (or had already been asked on an older build
-     * while SEND_SMS is still not granted). Call only after the runtime result returns.
-     */
-    fun wasSmsPermissionDenied(context: Context): Boolean {
-        val p = prefs(context)
-        return p.getBoolean(KEY_SMS_PERMISSION_DENIED, false) ||
-                (p.getBoolean(KEY_SMS_PERMISSION_ASKED, false) && !SmsPermission.isGranted(context))
-    }
+    fun wasSmsPermissionDenied(context: Context) =
+            prefs(context).getBoolean(KEY_SMS_PERMISSION_DENIED, false)
 
-    fun setSmsPermissionDenied(context: Context) = prefs(context).edit {
-        putBoolean(KEY_SMS_PERMISSION_ASKED, true)
-        putBoolean(KEY_SMS_PERMISSION_DENIED, true)
+    fun denialCount(context: Context) = prefs(context).getInt("sms_denials", 0)
+
+    fun recordSmsRefusal(context: Context, before: Boolean, after: Boolean) {
+        val count = denialCount(context) + 1
+        prefs(context).edit {
+            putInt("sms_denials", count)
+            putBoolean(KEY_SMS_PERMISSION_DENIED, PermissionHealth.needsSettings(before, after, count))
+        }
     }
 
     fun clearSmsPermissionDenied(context: Context) = prefs(context).edit {
-        putBoolean(KEY_SMS_PERMISSION_DENIED, false)
+        remove("sms_denials")
+        remove(KEY_SMS_PERMISSION_DENIED)
+    }
+
+    fun sortField(context: Context) = prefs(context).getString("sort_field", null)
+    fun sortDirection(context: Context) = prefs(context).getString("sort_direction", null)
+    fun saveSort(context: Context, field: String, direction: String) = prefs(context).edit {
+        putString("sort_field", field)
+        putString("sort_direction", direction)
     }
 
     /** Tracks whether the user denied POST_NOTIFICATIONS at least once. */

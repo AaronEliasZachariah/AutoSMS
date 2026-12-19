@@ -15,7 +15,7 @@ import com.google.android.material.color.MaterialColors
 import com.elias.autosms.databinding.ItemSmsScheduleBinding
 
 class SmsScheduleAdapter(
-        private val onToggleClick: (SmsSchedule) -> Unit,
+        private val onToggleClick: (SmsSchedule, Boolean) -> Unit,
         private val onEditClick: (SmsSchedule) -> Unit,
         private val onDeleteClick: (SmsSchedule) -> Unit
 ) : ListAdapter<SmsSchedule, SmsScheduleAdapter.SmsScheduleViewHolder>(DiffCallback) {
@@ -45,7 +45,7 @@ class SmsScheduleAdapter(
         fun bind(
                 schedule: SmsSchedule,
                 group: GroupWithCount?,
-                onToggleClick: (SmsSchedule) -> Unit,
+                onToggleClick: (SmsSchedule, Boolean) -> Unit,
                 onEditClick: (SmsSchedule) -> Unit,
                 onDeleteClick: (SmsSchedule) -> Unit
         ) {
@@ -75,7 +75,14 @@ class SmsScheduleAdapter(
                     }
                 }
                 textMessage.text = schedule.message
-                textTime.text = schedule.getFormattedTime()
+                val cal = java.util.Calendar.getInstance().apply {
+                    set(java.util.Calendar.HOUR_OF_DAY, schedule.hour)
+                    set(java.util.Calendar.MINUTE, schedule.minute)
+                }
+                textTime.text = android.text.format.DateFormat.getTimeFormat(ctx).format(cal.time)
+                switchEnabled.contentDescription = ctx.getString(R.string.switch_for, textContactName.text, textTime.text)
+                buttonEdit.contentDescription = ctx.getString(R.string.edit_for, textContactName.text)
+                buttonDelete.contentDescription = ctx.getString(R.string.delete_for, textContactName.text)
 
                 // Remove previous listener to prevent memory leaks
                 switchEnabled.setOnCheckedChangeListener(null)
@@ -89,7 +96,7 @@ class SmsScheduleAdapter(
                 textTime.alpha = alpha
 
                 // Set listeners after setting the checked state to prevent unwanted callbacks
-                switchEnabled.setOnCheckedChangeListener { _, _ -> onToggleClick(schedule) }
+                switchEnabled.setOnCheckedChangeListener { _, checked -> onToggleClick(schedule, checked) }
 
                 buttonEdit.setOnClickListener { onEditClick(schedule) }
 
@@ -101,16 +108,16 @@ class SmsScheduleAdapter(
                 if (schedule.isRecurring) {
                     iconRecurring.visibility = android.view.View.VISIBLE
                     // use string resources so "Every X Days" / "One Time" can be localized.
-                    val frequencyText =
-                            if (schedule.frequency == SmsSchedule.FREQUENCY_CUSTOM) {
-                                binding.root.context.getString(
-                                        R.string.every_format,
-                                        schedule.period,
-                                        schedule.periodUnit
-                                )
-                            } else {
-                                schedule.frequency
-                            }
+                    val frequencyText = if (schedule.frequency == SmsSchedule.FREQUENCY_CUSTOM) {
+                        val unit = if (schedule.periodUnit == SmsSchedule.UNIT_HOURS)
+                            R.plurals.every_hours else R.plurals.every_days
+                        ctx.resources.getQuantityString(unit, schedule.period, schedule.period)
+                    } else {
+                        val index = listOf(SmsSchedule.FREQUENCY_HOURLY, SmsSchedule.FREQUENCY_DAILY,
+                                SmsSchedule.FREQUENCY_WEEKLY, SmsSchedule.FREQUENCY_MONTHLY,
+                                SmsSchedule.FREQUENCY_YEARLY).indexOf(schedule.frequency)
+                        ctx.resources.getStringArray(R.array.frequency_options).getOrNull(index) ?: schedule.frequency
+                    }
                     textFrequency.text = frequencyText
                 } else {
                     iconRecurring.visibility = android.view.View.GONE

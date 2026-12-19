@@ -55,6 +55,8 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
     private var testSmsExpanded = false
 
 
+    private var rationaleBefore = false
+
     private val smsPermissionLauncher =
             registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 val ctx = context ?: return@registerForActivityResult
@@ -63,7 +65,7 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
                 if (granted) {
                     AppPrefs.clearSmsPermissionDenied(ctx)
                 } else {
-                    AppPrefs.setSmsPermissionDenied(ctx)
+                    AppPrefs.recordSmsRefusal(ctx, rationaleBefore, shouldShowRequestPermissionRationale(Manifest.permission.SEND_SMS))
                     val act = activity
                     if (act != null) {
                         val health = PermissionHealth.inspect(act, hibernationStatus)
@@ -131,6 +133,7 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         }
 
         binding.buttonAllowSms.setOnClickListener {
+            rationaleBefore = shouldShowRequestPermissionRationale(Manifest.permission.SEND_SMS)
             smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
         }
 
@@ -472,7 +475,7 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         fun show(fm: FragmentManager) {
             if (fm.isStateSaved) return
             if (fm.findFragmentByTag(TAG) != null) return
-            SmsPermissionGuideSheet().show(fm, TAG)
+            SmsPermissionGuideSheet().showNow(fm, TAG)
         }
     }
 }

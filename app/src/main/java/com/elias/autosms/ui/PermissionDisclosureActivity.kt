@@ -25,13 +25,16 @@ class PermissionDisclosureActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPermissionDisclosureBinding
 
+    private var rationaleBefore = false
+
     private val requestSms =
             registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 AppPrefs.setSmsPermissionAsked(this)
                 if (granted) {
                     AppPrefs.clearSmsPermissionDenied(this)
                 } else {
-                    AppPrefs.setSmsPermissionDenied(this)
+                    AppPrefs.recordSmsRefusal(this, rationaleBefore,
+                        ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.SEND_SMS))
                 }
                 finishWith(granted)
             }
@@ -72,15 +75,8 @@ class PermissionDisclosureActivity : AppCompatActivity() {
             finishWith(true)
             return
         }
-        val permanentlyDenied = AppPrefs.wasSmsPermissionDenied(this) &&
-                !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.SEND_SMS)
-        if (permanentlyDenied) {
-            // The system won't show the dialog again; send the user to App info instead.
-            Toast.makeText(this, R.string.disclosure_open_settings_hint, Toast.LENGTH_LONG).show()
-            SettingsIntents.openAppDetails(this)
-        } else {
-            requestSms.launch(Manifest.permission.SEND_SMS)
-        }
+        rationaleBefore = ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.SEND_SMS)
+        requestSms.launch(Manifest.permission.SEND_SMS)
     }
 
     private fun finishWith(granted: Boolean) {

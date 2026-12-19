@@ -273,4 +273,10 @@ class PermissionHealthTest {
         assertEquals(CriticalBannerState.NONE, report.criticalBanner)
         assertFalse(report.hasCriticalIssue)
     }
+    @Test fun firstDismissalIsNotPermanent() {
+        assertFalse(PermissionHealth.needsSettings(false, false, 1))
+        assertFalse(PermissionHealth.needsSettings(true, true, 2))
+        assertTrue(PermissionHealth.needsSettings(true, false, 2))
+        assertTrue(PermissionHealth.needsSettings(false, false, 2))
+    }
 }

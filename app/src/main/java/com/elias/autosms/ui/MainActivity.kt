@@ -46,9 +46,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var viewModel: MainViewModel
     private lateinit var adapter: SmsScheduleAdapter
-    private var isReady = false
+
     private var bannerDismissedUntilLeave = false
-    private var pendingEnableScheduleId: Long? = null
+    private var disclosureOpen = false
 
     companion object {
         const val EXTRA_OPEN_PERMISSION_GUIDE = "open_permission_guide"
@@ -64,11 +64,12 @@ class MainActivity : AppCompatActivity() {
     // Disclosure screen -> system SEND_SMS dialog. RESULT_OK means granted.
     private val disclosureLauncher =
             registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-                updateReminderModeBanner()
+                disclosureOpen = false
+            updateReminderModeBanner()
                 if (result.resultCode == RESULT_OK && SmsPermission.isGranted(this)) {
                     Toast.makeText(this, getString(R.string.permissions_granted), Toast.LENGTH_SHORT).show()
                     requestNotificationPermissionIfNeeded()
-                } else if (!SmsPermission.isGranted(this) && AppPrefs.wasSmsPermissionDenied(this)) {
+                } else if (!SmsPermission.isGranted(this) && AppPrefs.denialCount(this) > 0) {
                     // User hit a denial / restricted-settings block on first launch: guide them right away.
                     SmsPermissionGuideSheet.show(supportFragmentManager)
                 } else {
@@ -140,6 +141,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateReminderModeBanner()
+        if (disclosureOpen || supportFragmentManager.findFragmentByTag(SmsPermissionGuideSheet.TAG) != null) return
         // One-time explained battery-exemption prompt only after the first schedule is created.
         if (!maybeShowPostFirstScheduleBatteryPrompt()) {
             // "A quick favour" review card after the 3rd successful automated send.
@@ -208,17 +210,12 @@ class MainActivity : AppCompatActivity() {
     private fun setupRecyclerView() {
         adapter =
                 SmsScheduleAdapter(
-                        onToggleClick = { schedule ->
-                            val turningOn = !schedule.isEnabled
+                        onToggleClick = { schedule, turningOn ->
+                            viewModel.toggleSchedule(schedule.id, turningOn)
                             if (turningOn && !SmsPermission.isGranted(this)) {
-                                pendingEnableScheduleId = schedule.id
-                                // Revert switch visually until SEND_SMS is granted.
-                                adapter.notifyDataSetChanged()
                                 bannerDismissedUntilLeave = false
                                 updateReminderModeBanner()
-                                SmsPermissionGuideSheet.show(supportFragmentManager)
-                            } else {
-                                viewModel.toggleSchedule(schedule.id, turningOn)
+                                requestNotificationPermissionIfNeeded()
                             }
                         },
                         onEditClick = { schedule ->
@@ -273,19 +270,9 @@ class MainActivity : AppCompatActivity() {
         supportFragmentManager.setFragmentResultListener(
                 SmsPermissionGuideSheet.REQUEST_KEY,
                 this
-        ) { _, bundle ->
-            val granted =
-                    bundle.getBoolean(SmsPermissionGuideSheet.RESULT_GRANTED, false) &&
-                            SmsPermission.isGranted(this)
+        ) { _, _ ->
             updateReminderModeBanner()
-            val pendingId = pendingEnableScheduleId
-            pendingEnableScheduleId = null
-            if (granted && pendingId != null) {
-                viewModel.toggleSchedule(pendingId, true)
-            }
-            if (granted) {
-                requestNotificationPermissionIfNeeded()
-            }
+            requestNotificationPermissionIfNeeded()
         }
     }
 
@@ -336,8 +323,6 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         android.view.View.GONE
                     }
-            // signal that data is ready so splash screen can dismiss
-            isReady = true
         }
     }
 
@@ -418,6 +403,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchDisclosure() {
+        disclosureOpen = true
         disclosureLauncher.launch(Intent(this, PermissionDisclosureActivity::class.java))
     }
 

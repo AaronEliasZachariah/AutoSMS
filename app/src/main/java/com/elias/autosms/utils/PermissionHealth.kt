@@ -86,6 +86,9 @@ data class PermissionHealthReport(
  * Evaluation logic is pure Kotlin so it can be unit-tested on the JVM without Robolectric.
  */
 object PermissionHealth {
+    fun needsSettings(before: Boolean, after: Boolean, count: Int) =
+            !after && (before || count >= 2)
+
     const val PLAY_STORE_PACKAGE = "com.android.vending"
     const val API_EXACT_ALARM = 31
     const val API_RESTRICTED_SETTINGS = 33

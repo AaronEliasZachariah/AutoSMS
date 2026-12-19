@@ -132,7 +132,7 @@
                 android:id="@+id/buttonEdit"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Edit"
+                android:text="@string/edit_schedule_action"
                 android:layout_marginEnd="8dp"
                 style="@style/Widget.Material3.Button.TextButton" />
 
@@ -140,7 +140,7 @@
                 android:id="@+id/buttonDelete"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Delete"
+                android:text="@string/delete_button"
                 android:textColor="?attr/colorError"
                 style="@style/Widget.Material3.Button.TextButton" />
 
