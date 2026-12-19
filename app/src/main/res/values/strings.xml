@@ -1,13 +1,12 @@
 <resources>
-    <string name="app_name">AutoSMS</string>
-    <string name="title_activity_main">AutoSMS</string>
-    <string name="title_activity_add_edit_schedule">Add AutoSMS Schedule</string>
-    <string name="appbar_scrolling_view_behavior">com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior</string>
+    <string name="app_name" translatable="false">AutoSMS</string>
+    <string name="title_activity_main" translatable="false">AutoSMS</string>
+    <string name="appbar_scrolling_view_behavior" translatable="false">com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior</string>
     
     <!-- New strings for phone number functionality -->
     <string name="message">Message to send</string>
     <string name="contact">Contact</string>
-    <string name="phone_number">Phone Number</string>
+    <string name="phone_number">Phone number</string>
     <string name="enter_phone_number">Enter phone number</string>
     <string name="no_contact_selected">No contact selected</string>
     <string name="please_select_contact">Please select a contact</string>
@@ -15,14 +14,14 @@
     <string name="phone_display_format">Phone: %s</string>
     
     <string name="time">Time</string>
-    <string name="select_time">Select Time</string>
+    <string name="select_time">Select time</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
     <string name="settings">Settings</string>
 
     <!-- Frequency Options -->
     <string name="frequency">Frequency</string>
-    <string name="custom_frequency_days">Days Interval</string>
+    <string name="custom_frequency_days">Days between texts</string>
 
     <string-array name="frequency_options">
         <item>Hourly</item> <!-- New Option -->
@@ -39,17 +38,17 @@
         <item>Hours</item>
     </string-array>
     <!-- Sort Options -->
-    <string name="sort_by">Sort By</string>
-    <string name="sort_recently_created">Recently Created</string>
-    <string name="sort_time">Scheduled Time</string>
-    <string name="sort_start_date">Start Date</string>
-    <string name="sort_enabled">Enabled Status</string>
+    <string name="sort_by">Sort by</string>
+    <string name="sort_recently_created">Recently created</string>
+    <string name="sort_time">Scheduled time</string>
+    <string name="sort_start_date">Start date</string>
+    <string name="sort_enabled">Enabled status</string>
     <string name="sort_ascending">Ascending</string>
     <string name="sort_descending">Descending</string>
 
     <!-- Add/Edit Schedule -->
-    <string name="title_edit_schedule">Edit AutoSMS Schedule</string>
-    <string name="title_add_schedule">Add AutoSMS Schedule</string>
+    <string name="title_edit_schedule">Edit scheduled text</string>
+    <string name="title_add_schedule">New scheduled text</string>
     <string name="when_label">When to send automatically</string>
     <string name="date_label">Date</string>
     <string name="repeat_label">Repeat</string>
@@ -58,29 +57,29 @@
     <string name="select_time_title">Select time</string>
     <string name="select_start_date">Select start date</string>
     <string name="please_enter_message">Please enter a message</string>
-    <string name="schedule_updated">Schedule updated</string>
-    <string name="schedule_saved">Schedule saved</string>
+    <string name="schedule_updated">Scheduled text updated</string>
+    <string name="schedule_saved">Scheduled text saved</string>
     <string name="schedule_save_error">Could not save the scheduled text. Check free storage and try again.</string>
     <string name="error_contact_details">Unable to retrieve contact details</string>
     <string name="error_retrieving_contact">Error retrieving contact: %s</string>
 
     <!-- Main activity -->
     <string name="permissions_granted">Permissions granted</string>
-    <string name="battery_optimization">Battery Optimization</string>
-    <string name="battery_optimization_message">Some phones pause apps in the background to save battery, which can delay scheduled messages.\n\nOn the next screen, find AutoSMS and choose \'Don\'t optimise\' (or \'Unrestricted\'). This is optional.</string>
+    <string name="battery_optimization">Battery optimisation</string>
+    <string name="battery_optimization_message">Some phones pause apps in the background to save battery, which can delay scheduled texts.\n\nOn the next screen, find AutoSMS and choose \'Don\'t optimise\' (or \'Unrestricted\'). This is optional.</string>
     <string name="open_settings">Open Settings</string>
     <string name="later">Later</string>
     <string name="cancel_button">Cancel</string>
-    <string name="delete_schedule">Delete Schedule</string>
-    <string name="delete_schedule_confirm">Are you sure you want to delete the SMS schedule for %s?</string>
+    <string name="delete_schedule">Delete scheduled text</string>
+    <string name="delete_schedule_confirm">Delete the scheduled text to %s?</string>
     <string name="delete_button">Delete</string>
-    <string name="schedule_deleted">Schedule deleted</string>
-    <string name="one_time">One Time</string>
+    <string name="schedule_deleted">Scheduled text deleted</string>
+    <string name="one_time">One time</string>
     <string name="every_format">Every %1$d %2$s</string>
 
     <!-- Send-if-missed -->
     <string name="send_if_missed">Send late if missed</string>
-    <string name="send_if_missed_subtitle">If your phone was off or the send was delayed (e.g. by battery optimization) at the scheduled time.</string>
+    <string name="send_if_missed_subtitle">If your phone was off or asleep at the scheduled time, send the text as soon as possible within the limit below.</string>
     <string name="send_within">Send within</string>
 
     <string-array name="missed_cutoff_options">
@@ -95,44 +94,44 @@
 
 
     <!-- SEND_SMS prominent disclosure (shown before the system permission dialog) -->
-    <string name="disclosure_title">Allow AutoSMS to send your automated texts</string>
+    <string name="disclosure_title">Let AutoSMS send your scheduled texts</string>
     <string name="disclosure_body">AutoSMS uses the SMS permission only to send the automated texts you set up. You choose the recipients, the message and the trigger – a date, time and repeat rule. When the trigger is reached, AutoSMS sends the SMS for you, even if the app is closed.</string>
     <string name="disclosure_point_send">• SMS is sent only by automations you create, only while they are switched on, and only to the people you chose.</string>
     <string name="disclosure_point_never_read">• AutoSMS never reads your SMS messages. It doesn\'t access your contacts list: it only gets the name and number of a contact you pick yourself.</string>
     <string name="disclosure_point_no_data">• Your schedules are stored only on this device. AutoSMS has no servers and no internet access: the only thing that leaves your phone is the SMS itself, sent through your carrier to the recipient you chose.</string>
-    <string name="disclosure_not_now_explainer">If you choose Not now, AutoSMS will remind you with a notification when a message is due, and open your SMS app with it ready to send in one tap.</string>
+    <string name="disclosure_not_now_explainer">If you choose Not now, AutoSMS can\'t send texts automatically. Allow notifications to get a reminder when a text is due. Tap it to open your messaging app, or choose a recipient from the list for a large group.</string>
     <string name="disclosure_continue">Continue</string>
     <string name="disclosure_not_now">Not now</string>
-    <string name="disclosure_open_settings_hint">Open Settings › Apps › AutoSMS › Permissions › SMS and choose Allow.</string>
+    <string name="disclosure_open_settings_hint">Tap Permissions › SMS › Allow.</string>
 
     <!-- Reminder (tap-to-send) mode banner on the main screen -->
     <string name="reminder_mode_title">Reminder mode</string>
-    <string name="reminder_mode_body">SMS permission is off, so you\'ll get a notification to tap and send each message yourself.</string>
+    <string name="reminder_mode_body">Allow notifications to be reminded when a scheduled text is due. You send it yourself.</string>
     <string name="reminder_mode_enable">Turn on automatic sending</string>
 
     <!-- Tap-to-send fallback notification -->
-    <string name="fallback_channel_name">Messages ready to send</string>
-    <string name="fallback_channel_description">Shown when a scheduled message is due and automatic sending is off.</string>
+    <string name="fallback_channel_name">Texts to send yourself</string>
+    <string name="fallback_channel_description">Shown when a scheduled text is due and automatic sending is off.</string>
     <string name="fallback_notification_title">Message to %1$s is ready</string>
     <string name="fallback_notification_action">Open to send</string>
 
     <!-- Optional "sent" confirmation and send-failure alerts -->
     <string name="sent_channel_name">Sent confirmations</string>
-    <string name="sent_channel_description">Notice after a scheduled message is sent automatically (optional).</string>
-    <string name="failure_channel_name">Send alerts</string>
-    <string name="failure_channel_description">Alerts when a scheduled message couldn\'t be sent or wasn\'t confirmed.</string>
+    <string name="sent_channel_description">Notice after a scheduled text is sent automatically (optional).</string>
+    <string name="failure_channel_name">Send problems</string>
+    <string name="failure_channel_description">Alerts when a scheduled text couldn\'t be sent or wasn\'t confirmed.</string>
     <string name="sent_notification_title">Sent to %1$s</string>
     <string name="send_failed_notification_title">Couldn\'t send to %1$s</string>
     <string name="sent_notification_failed">Couldn\'t send to %1$s. Check your signal and the number.</string>
     <string name="sent_notification_failed_with_sim">Couldn\'t send to %1$s using %2$s. Check your signal, SIM settings, and the number.</string>
     <string name="default_sim_label">your default SIM</string>
     <string name="sent_notification_failed_no_service">Couldn\'t send to %1$s — no mobile service.</string>
-    <string name="sent_notification_failed_radio_off">Couldn\'t send to %1$s — airplane mode or radio is off.</string>
-    <string name="sent_notification_failed_limit">Couldn\'t send to %1$s — Android SMS rate limit reached. These weren\'t sent.</string>
-    <string name="sent_notification_failed_short_code">Couldn\'t send to %1$s — carrier or device blocked this short code.</string>
-    <string name="sent_notification_failed_fdn">Couldn\'t send to %1$s — blocked by Fixed Dialing Numbers on your SIM.</string>
-    <string name="send_unconfirmed_notification_title">Not confirmed: %1$s</string>
-    <string name="send_unconfirmed_notification_text">Android didn\'t confirm this text was sent. It may still have gone out — check your Messages app before resending.</string>
+    <string name="sent_notification_failed_radio_off">Couldn\'t send to %1$s. Aeroplane mode is on or the mobile network is off.</string>
+    <string name="sent_notification_failed_limit">Couldn\'t send to %1$s. Your phone paused sending because too many texts went out at once. Try again in a few minutes.</string>
+    <string name="sent_notification_failed_short_code">Couldn\'t send to %1$s. Your phone or carrier blocks texts to short numbers like this one.</string>
+    <string name="sent_notification_failed_fdn">Couldn\'t send to %1$s. Your SIM only allows texts to approved numbers. Check Fixed Dialling in SIM settings.</string>
+    <string name="send_unconfirmed_notification_title">Not sure it sent to %1$s</string>
+    <string name="send_unconfirmed_notification_text">Your phone didn\'t confirm this text went out. Check your messaging app before trying again. Your phone may have asked you to approve it.</string>
     <string name="sent_with_unconfirmed_notification_title">Sent to %1$s (some not confirmed)</string>
     <string name="sent_with_unconfirmed_notification_text">Not confirmed: %1$s. Check your Messages app before resending.</string>
     <string name="send_unavailable_title">Can\'t send SMS on this device</string>
@@ -143,16 +142,14 @@
     <string name="send_skipped_inexact_text">Android delayed it by %1$d min. Allow \'Alarms &amp; reminders\' for on-time sending.</string>
     <string name="send_skipped_inexact_action">Alarms &amp; reminders</string>
     <string name="send_superseded_retry_title">Earlier message to %1$s couldn\'t be sent</string>
-    <string name="send_superseded_retry_text">Retries stopped when the next scheduled message started. Check your signal and resend if needed.</string>
+    <string name="send_superseded_retry_text">Retries stopped when the next scheduled text started. Check your signal and resend if needed.</string>
     <plurals name="send_invalid_numbers_title">
         <item quantity="one">Couldn\'t send to 1 invalid number</item>
         <item quantity="other">Couldn\'t send to %1$d invalid numbers</item>
     </plurals>
     <string name="send_invalid_numbers_text">Check the phone numbers in this schedule or group and fix any that aren\'t valid.</string>
-    <string name="fallback_group_summary_title">%1$d messages ready to send</string>
-    <string name="fallback_summary_only_title">Message to %1$d people is ready</string>
-    <string name="fallback_summary_only_text">Recipients: %1$s. Turn on texting in AutoSMS to send to large groups automatically.</string>
-    <string name="fallback_overflow_summary_text">+%1$d more (%2$s) — tap to open and send</string>
+    <string name="fallback_group_summary_title">Text to %1$d people is due</string>
+    <string name="fallback_overflow_summary_text">%1$d more (%2$s). Tap to choose a recipient and open your messaging app.</string>
     <string name="reminder_sheet_title">Messages ready to send</string>
     <string name="reminder_sheet_subtitle">Tap each person to open your SMS app with the message filled in.</string>
     <string name="reminder_sheet_opened">Opened ✓</string>
@@ -162,11 +159,10 @@
 
     <!-- Multi-recipient / group send progress notification -->
     <string name="send_progress_channel_name">Sending progress</string>
-    <string name="send_progress_channel_description">Shows quiet progress while sending a scheduled message to multiple people.</string>
+    <string name="send_progress_channel_description">Shows quiet progress while sending a scheduled text to multiple people.</string>
     <string name="send_progress_title">Sending to %1$d people…</string>
-    <string name="send_progress_title_eta">Sending to %1$d people, this takes about %2$d min</string>
-    <string name="send_progress_text">%1$d of %2$d sent</string>
-    <string name="send_progress_done_all">Sent to all %1$d</string>
+    <string name="send_progress_text">%1$d of %2$d processed</string>
+    <string name="send_progress_done_all">Sent to %1$d</string>
     <string name="send_progress_done_partial">Sent to %1$d of %2$d, %3$d failed</string>
     <string name="send_progress_done_some">Sent to %1$d of %2$d</string>
 
@@ -185,10 +181,10 @@
     <string name="exact_alarm_message">To send your messages exactly on time, allow AutoSMS to set alarms and reminders. Without it, messages are still sent, but may be a few minutes late.</string>
 
     <!-- Main screen polish -->
-    <string name="main_section_schedules">Scheduled messages</string>
-    <string name="main_empty_title">No schedules yet</string>
+    <string name="main_section_schedules">Scheduled texts</string>
+    <string name="main_empty_title">No scheduled texts yet</string>
     <string name="main_empty_subtitle">Tap + to choose a message, recipients and when to send it automatically.</string>
-    <string name="main_fab_add">Add a scheduled SMS</string>
+    <string name="main_fab_add">New scheduled text</string>
 
     <!-- Generic actions used across new screens -->
     <string name="action_delete">Delete</string>
@@ -211,12 +207,9 @@
     <string name="group_name_required">Enter a group name</string>
     <string name="group_colour_label">Colour</string>
     <string name="group_save">Save</string>
-    <string name="group_member_count">%1$d people</string>
-    <string name="group_member_count_one">1 person</string>
     <string name="group_member_count_none">No people yet</string>
     <string name="group_delete_title">Delete group</string>
     <string name="group_delete_confirm">Delete \'%1$s\' and its list of people?</string>
-    <string name="group_delete_confirm_schedules">Delete \'%1$s\' and its list of people?\n\n%2$d schedule(s) use this group. They will stay, but will not send anything (you\'ll get a notification) until you edit them to use another group.</string>
     <string name="group_deleted">Group deleted</string>
     <string name="group_deleted_label">Group deleted</string>
     <string name="group_error">Could not save the group. Check free storage and try again.</string>
@@ -257,11 +250,10 @@
     <string name="many_recipients_continue">Save anyway</string>
 
     <!-- Schedule list -->
-    <string name="schedule_group_people">%1$d people</string>
 
     <!-- Review card + overflow menu -->
     <string name="review_card_title">A quick favour</string>
-    <string name="review_card_body">AutoSMS is a solo passion project. I\'d really appreciate it if you took a moment to rate it and send feedback.</string>
+    <string name="review_card_body">Enjoying AutoSMS? A quick rating helps a lot. I\'m a solo developer and read every review.</string>
     <string name="review_card_rate">Rate AutoSMS</string>
     <string name="review_card_feedback">Send feedback</string>
     <string name="review_card_not_now">Not now</string>
@@ -272,24 +264,24 @@
     <string name="no_app_to_open_link">No app found to open the Play Store</string>
 
     <!-- Texting off / critical issue banner -->
-    <string name="sms_off_banner_title">Texting is off</string>
-    <string name="sms_off_banner_body">Texting is off, scheduled messages can\'t send.</string>
+    <string name="sms_off_banner_title">Automatic sending is off</string>
+    <string name="sms_off_banner_body">Your scheduled texts won\'t send automatically. You\'ll get a reminder to send each one yourself.</string>
     <string name="exact_alarms_banner_title">Exact alarms are off</string>
     <string name="exact_alarms_banner_body">Messages may send late until Alarms &amp; reminders is allowed.</string>
     <string name="sms_off_banner_fix">Fix it</string>
     <string name="dismiss">Dismiss</string>
 
     <!-- Fallback notification permission prompt -->
-    <string name="fallback_notification_turn_on_texting">Turn on texting</string>
-    <string name="fallback_notification_subtext">Texting is off • Turn on texting</string>
+    <string name="fallback_notification_turn_on_texting">Turn on automatic sending</string>
+    <string name="fallback_notification_subtext">Automatic sending is off</string>
 
     <!-- Turn on texting guided bottom sheet -->
-    <string name="perm_guide_title">Turn on texting</string>
+    <string name="perm_guide_title">Turn on automatic sending</string>
     <string name="perm_guide_subtitle">Allow AutoSMS to send your scheduled texts automatically.</string>
     <string name="perm_guide_why_title">Why we need this</string>
     <string name="perm_guide_why_body">Texts are sent from your own number on your phone. Nothing is ever uploaded — AutoSMS has no servers and no internet access.</string>
     <string name="perm_guide_why_short">Why we need this: texts are sent from your own number on your phone; nothing is uploaded.</string>
-    <string name="perm_guide_allow_cta">Allow texting</string>
+    <string name="perm_guide_allow_cta">Allow</string>
     <string name="perm_guide_try_again">Try again</string>
     <string name="perm_guide_show_steps">Show Settings steps</string>
     <string name="perm_guide_retry_hint">AutoSMS needs SMS permission to send texts on schedule. Try again or follow the Settings steps below.</string>
@@ -298,8 +290,8 @@
     <string name="perm_guide_not_now">Not now</string>
     <string name="perm_guide_done">Done</string>
     <string name="perm_guide_settings_unavailable">Open Settings › Apps. Look under App management, Manage apps or Apps if shown. Choose AutoSMS › Permissions › SMS.</string>
-    <string name="perm_guide_success_title">Texting is on ✓</string>
-    <string name="perm_guide_success_body">Scheduled messages will send automatically from your phone.</string>
+    <string name="perm_guide_success_title">Automatic sending is on</string>
+    <string name="perm_guide_success_body">Scheduled texts will send automatically from your phone.</string>
     <string name="perm_guide_extras_title">Setup health</string>
     <string name="perm_guide_status_on">On</string>
     <string name="perm_guide_status_off">Off</string>
@@ -325,7 +317,7 @@
     <string name="perm_guide_test_sms_toggle">Test automatic sending</string>
     <string name="perm_guide_test_sms_hint">Your phone number</string>
     <string name="perm_guide_test_sms_send">Schedule a test in 1 minute</string>
-    <string name="perm_guide_test_sms_message">AutoSMS test text — scheduled sending is working.</string>
+    <string name="perm_guide_test_sms_message">AutoSMS test text. Your phone can send texts automatically.</string>
     <string name="perm_guide_test_sms_failed">Could not schedule the test. Try again.</string>
     <string name="perm_guide_test_sms_invalid_number">Enter a valid phone number.</string>
 
@@ -348,7 +340,7 @@
     <string name="perm_guide_step_restricted_generic">Tap ⋮ in the top-right corner (or scroll down) › Allow restricted settings if shown.</string>
     <string name="perm_guide_step_allow_sms">Tap Permissions › SMS › Allow.</string>
     <string name="perm_guide_step_allow_sms_xiaomi">Tap App permissions › SMS › Allow.</string>
-    <string name="perm_guide_step_return">Return to AutoSMS — texting turns on automatically.</string>
+    <string name="perm_guide_step_return">Return to AutoSMS to check automatic sending.</string>
 
     <!-- OEM tips -->
     <string name="perm_guide_tip_xiaomi_other">On some Xiaomi and Redmi phones, also check Other permissions › Service SMS.</string>
@@ -374,8 +366,8 @@
         <item>Red</item><item>Teal</item><item>Yellow</item><item>Brown</item>
     </string-array>
     <string name="switch_for">%1$s, %2$s</string>
-    <string name="edit_for">Edit schedule for %s</string>
-    <string name="delete_for">Delete schedule for %s</string>
+    <string name="edit_for">Edit scheduled text for %s</string>
+    <string name="delete_for">Delete scheduled text for %s</string>
     <string name="edit_schedule_action">Edit</string>
     <plurals name="every_hours"><item quantity="one">Every hour</item><item quantity="other">Every %d hours</item></plurals>
     <plurals name="every_days"><item quantity="one">Every day</item><item quantity="other">Every %d days</item></plurals>
@@ -391,4 +383,19 @@
     <string name="autostart">Open Autostart</string>
     <string name="auto_launch">Open Auto-launch</string>
     <string name="open_app_info">Open app info</string>
+    <string name="reminders_blocked">Notifications are off too. You will not get reminders when texts are due.</string>
+    <string name="sort_order">Order</string>
+    <string name="sort_criteria">Sort by</string>
+    <plurals name="group_member_count">
+        <item quantity="one">%d person</item>
+        <item quantity="other">%d people</item>
+    </plurals>
+    <plurals name="group_delete_schedules">
+        <item quantity="one">Delete %1$s? One scheduled text uses this group. Choose another group before it can send.</item>
+        <item quantity="other">Delete %1$s? %2$d scheduled texts use this group. Choose another group before they can send.</item>
+    </plurals>
+    <plurals name="send_progress_title_eta">
+        <item quantity="one">Sending to %1$d people (about %2$d minute)</item>
+        <item quantity="other">Sending to %1$d people (about %2$d minutes)</item>
+    </plurals>
 </resources>

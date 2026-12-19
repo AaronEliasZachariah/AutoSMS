@@ -752,8 +752,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
     private fun memberCountText(count: Int): String = when (count) {
         0 -> getString(R.string.group_member_count_none)
-        1 -> getString(R.string.group_member_count_one)
-        else -> getString(R.string.group_member_count, count)
+        else -> resources.getQuantityString(R.plurals.group_member_count, count, count)
     }
 
     private fun refreshGroupInfo() {

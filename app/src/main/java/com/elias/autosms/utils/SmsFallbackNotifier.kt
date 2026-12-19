@@ -201,7 +201,7 @@ object SmsFallbackNotifier {
                         .setSubText(context.getString(R.string.fallback_notification_subtext))
                         .setStyle(
                                 NotificationCompat.BigTextStyle()
-                                        .bigText("$summaryBody\n\n${schedule.message}")
+                                        .bigText(summaryBody)
                         )
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -361,7 +361,12 @@ object SmsFallbackNotifier {
                         )
             }
             FinalNoticeKind.SENT_ALL -> {
-                context.getString(R.string.sent_notification_title, sentNames) to schedule.message
+                if (sent.size > 1) {
+                    context.getString(R.string.send_progress_done_all, sent.size) to sentNames
+                } else {
+                    context.getString(R.string.sent_notification_title, sentNames) to
+                            schedule.messageFor(sent.firstOrNull()?.name)
+                }
             }
             FinalNoticeKind.NONE -> return
         }
@@ -513,7 +518,7 @@ object SmsFallbackNotifier {
         if (!canPostNotifications(context) || total < 2) return
         val progress = handedOff.coerceIn(0, total)
         val title = if (estimatedMinutes > 0) {
-            context.getString(R.string.send_progress_title_eta, total, estimatedMinutes)
+            context.resources.getQuantityString(R.plurals.send_progress_title_eta, estimatedMinutes, total, estimatedMinutes)
         } else {
             context.getString(R.string.send_progress_title, total)
         }

@@ -419,7 +419,7 @@ class GroupsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val using = dao.countSchedulesUsing(group.id)
             if (isFinishing || isDestroyed) return@launch
-            val message = if (using > 0) getString(R.string.group_delete_confirm_schedules, group.name, using)
+            val message = if (using > 0) resources.getQuantityString(R.plurals.group_delete_schedules, using, group.name, using)
                           else getString(R.string.group_delete_confirm, group.name)
             prompt = MaterialAlertDialogBuilder(this@GroupsActivity)
                     .setTitle(R.string.group_delete_title)
@@ -478,8 +478,7 @@ class GroupsActivity : AppCompatActivity() {
 
         fun memberCountText(context: Context, count: Int): String = when (count) {
             0 -> context.getString(R.string.group_member_count_none)
-            1 -> context.getString(R.string.group_member_count_one)
-            else -> context.getString(R.string.group_member_count, count)
+            else -> context.resources.getQuantityString(R.plurals.group_member_count, count, count)
         }
 
         fun intent(context: Context) = Intent(context, GroupsActivity::class.java)

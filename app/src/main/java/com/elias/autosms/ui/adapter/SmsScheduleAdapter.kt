@@ -64,7 +64,7 @@ class SmsScheduleAdapter(
                     chipGroup.visibility = View.VISIBLE
                     if (group != null) {
                         textContactName.text = group.name
-                        textPhoneNumber.text = ctx.getString(R.string.schedule_group_people, group.memberCount)
+                        textPhoneNumber.text = ctx.resources.getQuantityString(R.plurals.group_member_count, group.memberCount, group.memberCount)
                         val bg = group.colour
                         chipGroup.text = group.name
                         chipGroup.chipBackgroundColor = ColorStateList.valueOf(bg)

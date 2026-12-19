@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity() {
             }
 
     private val notificationPermissionLauncher =
-            registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) { updateReminderModeBanner() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
@@ -280,7 +280,8 @@ class MainActivity : AppCompatActivity() {
         when (PermissionHealth.inspect(this).criticalBanner) {
             CriticalBannerState.SMS_OFF -> {
                 header.textBannerTitle.setText(R.string.sms_off_banner_title)
-                header.textBannerBody.setText(R.string.sms_off_banner_body)
+                header.textBannerBody.setText(if (com.elias.autosms.utils.SmsFallbackNotifier.canPostNotifications(this))
+                    R.string.sms_off_banner_body else R.string.reminders_blocked)
                 header.cardReminderMode.visibility = android.view.View.VISIBLE
             }
             CriticalBannerState.EXACT_ALARMS_OFF -> {
