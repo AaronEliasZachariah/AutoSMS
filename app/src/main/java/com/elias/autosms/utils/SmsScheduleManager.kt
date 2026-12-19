@@ -122,7 +122,9 @@ class SmsScheduleManager(private val context: Context) {
                 .edit()
                 .putLong("alarm_${schedule.id}", triggerAtMillis)
                 .putBoolean("alarm_inexact_${schedule.id}", usedInexact)
-                .apply()
+                // A process can exit immediately after setAlarmClock. The receiver
+                // validates this slot before dispatch, so persist it synchronously.
+                .commit()
 
         Log.d(
                 "SmsScheduleManager",
