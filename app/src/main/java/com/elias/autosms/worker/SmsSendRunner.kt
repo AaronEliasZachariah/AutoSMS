@@ -893,6 +893,7 @@ object SmsSendRunner {
         for (part in 0 until partCount) {
             val intent =
                     Intent(context, SmsSentReceiver::class.java).apply {
+                        addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                         action = "${SmsSentReceiver.ACTION_SMS_SENT}.$sendRunId.$runNonce.$recipientIndex.$part"
                         putExtra(SmsSentReceiver.EXTRA_TOKEN, token)
                         putExtra(SmsSentReceiver.EXTRA_PART, part)

@@ -62,6 +62,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
         val appContext = context.applicationContext
         val pendingResult = goAsync()
+        var broadcastFinished = false
         val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val wakeLock =
                 try {
@@ -196,6 +197,11 @@ class AlarmReceiver : BroadcastReceiver() {
                     // Leave the original slot recoverable until WorkManager confirms persistence.
                     check(SmsWorker.awaitOperation(backstop.operation))
                     advance()
+                    // One UI serialises SMS result broadcasts behind the alarm.
+                    // With a durable backstop and wake lock in place, release the
+                    // queue before waiting for the radio callback.
+                    pendingResult.finish()
+                    broadcastFinished = true
                     val execution =
                             SmsSendRunner.execute(
                                     context = appContext,
@@ -258,7 +264,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     if (wakeLock?.isHeld == true) wakeLock.release()
                 } catch (_: Exception) {
                 }
-                pendingResult.finish()
+                if (!broadcastFinished) pendingResult.finish()
             }
         }
     }
