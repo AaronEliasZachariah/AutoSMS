@@ -1,6 +1,7 @@
 package com.elias.autosms.utils
 
 import com.elias.autosms.data.SmsSchedule
+import com.elias.autosms.worker.SmsDeliveryPolicy
 import java.util.Calendar
 import java.util.TimeZone
 import org.junit.After
@@ -146,6 +147,51 @@ class NextTriggerTest {
         assertEquals(
                 "2026-12-19 13:20",
                 fmt(SmsScheduleManager.nextTriggerAt(custom, at(2026, 12, 19, 10, 0), at(2026, 12, 19, 9, 20)))
+        )
+    }
+
+    @Test fun hourlyLateInexactAlarm_staysAnchoredToScheduledSlot() {
+        val hourly = sched(SmsSchedule.FREQUENCY_HOURLY, at(2026, 12, 19), h = 9, m = 0)
+        val slot = at(2026, 12, 19, 9, 0)
+
+        val lateEffective = SmsDeliveryPolicy.computeEffectiveLastSentAt(slot, at(2026, 12, 19, 9, 7))
+        assertEquals(
+                "2026-12-19 10:00",
+                fmt(SmsScheduleManager.nextTriggerAt(hourly, at(2026, 12, 19, 9, 7), lateEffective))
+        )
+
+        val catchUpEffective = SmsDeliveryPolicy.computeEffectiveLastSentAt(slot, at(2026, 12, 19, 9, 40))
+        assertEquals(
+                "2026-12-19 10:00",
+                fmt(SmsScheduleManager.nextTriggerAt(hourly, at(2026, 12, 19, 9, 40), catchUpEffective))
+        )
+    }
+
+    @Test fun clockMovedBack_doesNotRepeatAlreadySentSlot() {
+        val hourly = sched(SmsSchedule.FREQUENCY_HOURLY, at(2026, 12, 19), h = 9, m = 0)
+        assertEquals(
+                "2026-12-19 10:00",
+                fmt(SmsScheduleManager.nextTriggerAt(hourly, at(2026, 12, 19, 7, 5), at(2026, 12, 19, 9, 0)))
+        )
+
+        val customHours =
+                sched(SmsSchedule.FREQUENCY_CUSTOM, at(2026, 12, 19), h = 9, m = 0)
+                        .copy(period = 3, periodUnit = SmsSchedule.UNIT_HOURS)
+        assertEquals(
+                "2026-12-19 12:00",
+                fmt(SmsScheduleManager.nextTriggerAt(customHours, at(2026, 12, 19, 7, 5), at(2026, 12, 19, 9, 0)))
+        )
+
+        val daily = sched(SmsSchedule.FREQUENCY_DAILY, at(2026, 12, 19), h = 9, m = 0)
+        assertEquals(
+                "2026-12-20 09:00",
+                fmt(SmsScheduleManager.nextTriggerAt(daily, at(2026, 12, 19, 7, 5), at(2026, 12, 19, 9, 0)))
+        )
+
+        val weekly = sched(SmsSchedule.FREQUENCY_WEEKLY, at(2026, 12, 19), h = 9, m = 0)
+        assertEquals(
+                "2026-12-26 09:00",
+                fmt(SmsScheduleManager.nextTriggerAt(weekly, at(2026, 12, 18, 7, 5), at(2026, 12, 19, 9, 0)))
         )
     }
 }

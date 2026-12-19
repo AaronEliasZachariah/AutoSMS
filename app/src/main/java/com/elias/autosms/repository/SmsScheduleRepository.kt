@@ -6,9 +6,12 @@ import androidx.lifecycle.LiveData
 import androidx.work.ExistingWorkPolicy
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.data.SmsScheduleDatabase
+import com.elias.autosms.receiver.AlarmReceiver
 import com.elias.autosms.utils.SmsScheduleManager
+import com.elias.autosms.worker.RescheduleAction
 import com.elias.autosms.worker.SmsDeliveryPolicy
 import com.elias.autosms.worker.SmsWorker
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -105,59 +108,60 @@ class SmsScheduleRepository(private val context: Context) {
 
             enabledSchedules.forEach { schedule ->
                 val storedAlarmTime = smsScheduleManager.getStoredAlarmTime(schedule.id)
-                val alarmWasMissed = storedAlarmTime > 0 && storedAlarmTime < now
+                val firedAlarmTime = smsScheduleManager.getFiredAlarmTime(schedule.id)
                 val hasPendingWork = smsScheduleManager.hasPendingWork(schedule.id)
+                val isInFlight = AlarmReceiver.isInFlight(schedule.id)
+                val wasInexact =
+                        smsScheduleManager.wasStoredAlarmInexact(schedule.id) ||
+                                !smsScheduleManager.canScheduleExact()
 
-                if (hasPendingWork) {
-                    if (schedule.isRecurring && storedAlarmTime <= now) {
+                val action =
+                        SmsDeliveryPolicy.decideRescheduleAction(
+                                isRecurring = schedule.isRecurring,
+                                storedAlarmTimeMillis = storedAlarmTime,
+                                firedAlarmTimeMillis = firedAlarmTime,
+                                nowMillis = now,
+                                hasPendingWork = hasPendingWork,
+                                isInFlightInProcess = isInFlight,
+                                sendIfMissed = schedule.sendIfMissed,
+                                missedCutoffMinutes = schedule.missedCutoffMinutes,
+                                wasInexactAlarm = wasInexact
+                        )
+
+                when (action) {
+                    RescheduleAction.NO_OP -> Unit
+                    RescheduleAction.REARM_ONLY -> {
                         smsScheduleManager.scheduleRepeatingWork(schedule, allowCatchUp = true)
                     }
-                } else if (alarmWasMissed) {
-                    handleMissedAlarm(schedule, storedAlarmTime, now)
-                } else {
-                    smsScheduleManager.scheduleRepeatingWork(schedule, allowCatchUp = true)
+                    RescheduleAction.CATCH_UP_AND_REARM -> {
+                        Log.d(
+                                "SmsScheduleRepository",
+                                "Missed alarm for ${schedule.id} (${schedule.contactName}): " +
+                                        "${(now - storedAlarmTime) / 60_000}min late, catching up"
+                        )
+                        enqueueCatchUpWorker(schedule, storedAlarmTime, wasInexact)
+                        smsScheduleManager.scheduleRepeatingWork(schedule, allowCatchUp = true)
+                    }
+                    RescheduleAction.CATCH_UP_ONE_OFF -> {
+                        Log.d(
+                                "SmsScheduleRepository",
+                                "Missed one-off alarm for ${schedule.id} (${schedule.contactName}): " +
+                                        "${(now - storedAlarmTime) / 60_000}min late, catching up"
+                        )
+                        enqueueCatchUpWorker(schedule, storedAlarmTime, wasInexact)
+                        // Drop any still-pending (late, inexact) alarm so it can't REPLACE the catch-up job mid-send.
+                        smsScheduleManager.cancelAlarm(schedule.id)
+                    }
+                    RescheduleAction.DISABLE_ONE_OFF -> {
+                        smsScheduleDao.updateEnabled(schedule.id, false)
+                        smsScheduleManager.clearStoredAlarm(schedule.id)
+                        Log.d(
+                                "SmsScheduleRepository",
+                                "Disabled missed/fired one-off schedule ${schedule.id}"
+                        )
+                    }
                 }
             }
-        }
-    }
-
-    private suspend fun handleMissedAlarm(schedule: SmsSchedule, missedTime: Long, now: Long) {
-        val diffMinutes = (now - missedTime) / 60_000
-        val wasInexact =
-                smsScheduleManager.wasStoredAlarmInexact(schedule.id) ||
-                        !smsScheduleManager.canScheduleExact()
-        val shouldCatchUp =
-                SmsDeliveryPolicy.shouldCatchUpMissedAlarm(
-                        missedTimeMillis = missedTime,
-                        nowMillis = now,
-                        sendIfMissed = schedule.sendIfMissed,
-                        missedCutoffMinutes = schedule.missedCutoffMinutes,
-                        wasInexactAlarm = wasInexact
-                )
-
-        Log.d("SmsScheduleRepository",
-                "Missed alarm for ${schedule.id} (${schedule.contactName}): " +
-                "${diffMinutes}min late, sendIfMissed=${schedule.sendIfMissed}, " +
-                "cutoff=${schedule.missedCutoffMinutes}, inexact=$wasInexact, catchUp=$shouldCatchUp")
-
-        if (shouldCatchUp) {
-            enqueueCatchUpWorker(schedule, missedTime, wasInexact)
-        }
-
-        if (schedule.isRecurring) {
-            smsScheduleManager.scheduleRepeatingWork(schedule, allowCatchUp = true)
-        } else if (!shouldCatchUp) {
-            // One-off that wasn't caught up: disable so it doesn't reschedule to tomorrow
-            smsScheduleDao.updateEnabled(schedule.id, false)
-            smsScheduleManager.clearStoredAlarm(schedule.id)
-            Log.d("SmsScheduleRepository",
-                    "Disabled missed one-off schedule ${schedule.id}")
-        }
-        // One-off + caught up: don't reschedule — SmsSendRunner will disable after sending.
-        // Also drop any still-pending (late, inexact) alarm for it, so it can't fire
-        // and REPLACE the catch-up job mid-send (which could double-send).
-        if (!schedule.isRecurring && shouldCatchUp) {
-            smsScheduleManager.cancelAlarm(schedule.id)
         }
     }
 
@@ -166,6 +170,12 @@ class SmsScheduleRepository(private val context: Context) {
             missedTime: Long,
             wasInexact: Boolean
     ) {
+        val sendRunId =
+                SmsDeliveryPolicy.occurrenceRunId(
+                        scheduleId = schedule.id,
+                        scheduledTimeMillis = missedTime,
+                        fallbackId = UUID.randomUUID().toString()
+                )
         // KEEP: if WorkManager already has a surviving job for this schedule
         // (e.g. alarm fired right before shutdown), don't duplicate it.
         // skipLatenessCheck = true because we already verified the cutoff above.
@@ -176,6 +186,7 @@ class SmsScheduleRepository(private val context: Context) {
                 phoneNumber = schedule.phoneNumber,
                 scheduledTime = missedTime,
                 wasInexactAlarm = wasInexact,
+                sendRunId = sendRunId,
                 existingWorkPolicy = ExistingWorkPolicy.KEEP,
                 skipLatenessCheck = true
         )

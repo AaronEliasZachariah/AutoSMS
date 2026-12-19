@@ -46,12 +46,34 @@ class SmsDeliveryPolicyTest {
                 LatenessDecision.SKIP_STRICT_LATE,
                 SmsDeliveryPolicy.evaluateLateness(base, base + 2 * min, false, 120, false)
         )
-        // Inexact alarm + sendIfMissed=false still sends within cutoff
+        // Inexact alarm + sendIfMissed=false sends within bounded 15-min tolerance, then skips
         assertEquals(
                 LatenessDecision.SEND,
                 SmsDeliveryPolicy.evaluateLateness(base, base + 12 * min, false, 120, true)
         )
-        // Inexact alarm past cutoff skips
+        assertEquals(
+                LatenessDecision.SEND,
+                SmsDeliveryPolicy.evaluateLateness(base, base + 15 * min, false, 120, true)
+        )
+        assertEquals(
+                LatenessDecision.SKIP_STRICT_LATE,
+                SmsDeliveryPolicy.evaluateLateness(base, base + 16 * min, false, 120, true)
+        )
+        assertEquals(
+                LatenessDecision.SKIP_STRICT_LATE,
+                SmsDeliveryPolicy.evaluateLateness(
+                        base,
+                        base + 2 * 24 * 60 * min,
+                        false,
+                        SmsSchedule.CUTOFF_NO_LIMIT,
+                        true
+                )
+        )
+        // Inexact alarm past smaller finite cutoff skips
+        assertEquals(
+                LatenessDecision.SKIP_PAST_CUTOFF,
+                SmsDeliveryPolicy.evaluateLateness(base, base + 11 * min, false, 10, true)
+        )
         assertEquals(
                 LatenessDecision.SKIP_PAST_CUTOFF,
                 SmsDeliveryPolicy.evaluateLateness(base, base + 121 * min, false, 120, true)
@@ -85,6 +107,18 @@ class SmsDeliveryPolicyTest {
 
         assertFalse(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 5 * min, false, 120, false))
         assertTrue(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 5 * min, false, 120, true))
+        assertTrue(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 15 * min, false, 120, true))
+        assertFalse(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 16 * min, false, 120, true))
+        assertFalse(
+                SmsDeliveryPolicy.shouldCatchUpMissedAlarm(
+                        base,
+                        base + 2 * 24 * 60 * min,
+                        false,
+                        SmsSchedule.CUTOFF_NO_LIMIT,
+                        true
+                )
+        )
+        assertFalse(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 11 * min, false, 10, true))
         assertFalse(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 121 * min, false, 120, true))
         assertTrue(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 120 * min, true, 120, false))
         assertFalse(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 121 * min, true, 120, false))
@@ -225,6 +259,7 @@ class SmsDeliveryPolicyTest {
             assertFalse(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = true, outcome = outcome))
         }
         assertFalse(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.RETRY_SCHEDULED))
+        assertFalse(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.CANCELLED))
         assertTrue(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.SENT))
         assertTrue(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.UNCONFIRMED))
         assertTrue(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.FALLBACK_NOTIFIED))
@@ -268,12 +303,295 @@ class SmsDeliveryPolicyTest {
     }
 
     @Test
-    fun computeEffectiveLastSentAtSnapsOnTimeAndFloorsDelayed() {
+    fun computeEffectiveLastSentAtAlwaysAnchorsToScheduledSlot() {
         val scheduled = 120 * 60_000L
         assertEquals(scheduled, SmsDeliveryPolicy.computeEffectiveLastSentAt(scheduled, scheduled + 12_345L))
         assertEquals(scheduled, SmsDeliveryPolicy.computeEffectiveLastSentAt(scheduled, scheduled - 5_000L))
         val delayed = scheduled + 15 * 60_000L + 42_123L
-        assertEquals(scheduled + 15 * 60_000L, SmsDeliveryPolicy.computeEffectiveLastSentAt(scheduled, delayed))
+        assertEquals(scheduled, SmsDeliveryPolicy.computeEffectiveLastSentAt(scheduled, delayed))
         assertEquals(scheduled + 15 * 60_000L, SmsDeliveryPolicy.computeEffectiveLastSentAt(0L, delayed))
+    }
+
+    @Test
+    fun occurrenceRunIdUsesScheduleAndTimestampOrFallback() {
+        assertEquals("42@1700000000000", SmsDeliveryPolicy.occurrenceRunId(42L, 1_700_000_000_000L, "fb"))
+        assertEquals("fb", SmsDeliveryPolicy.occurrenceRunId(42L, 0L, "fb"))
+        assertEquals("fb", SmsDeliveryPolicy.occurrenceRunId(42L, -10L, "fb"))
+    }
+
+    @Test
+    fun directSendTimeoutsGiveRadioRoomBeforeWakeLockExpires() {
+        assertEquals(20_000L, SmsDeliveryPolicy.DIRECT_SEND_CALLBACK_TIMEOUT_MS)
+        assertEquals(30_000L, SmsDeliveryPolicy.DIRECT_SEND_WAKE_LOCK_TIMEOUT_MS)
+        assertTrue(SmsDeliveryPolicy.DIRECT_SEND_WAKE_LOCK_TIMEOUT_MS > SmsDeliveryPolicy.DIRECT_SEND_CALLBACK_TIMEOUT_MS)
+    }
+
+    @Test
+    fun decideRescheduleActionProtectsFiredInFlightAndRebootPendingRetry() {
+        val now = 1_000_000_000L
+        val past = now - 5 * 60_000L
+        val future = now + 50 * 60_000L
+
+        // Pending retry on recurring schedule after reboot always re-arms next alarm, even if stored > now.
+        assertEquals(
+                RescheduleAction.REARM_ONLY,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = true,
+                        storedAlarmTimeMillis = future,
+                        firedAlarmTimeMillis = 0L,
+                        nowMillis = now,
+                        hasPendingWork = true,
+                        isInFlightInProcess = false,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+        assertEquals(
+                RescheduleAction.NO_OP,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = false,
+                        storedAlarmTimeMillis = future,
+                        firedAlarmTimeMillis = 0L,
+                        nowMillis = now,
+                        hasPendingWork = true,
+                        isInFlightInProcess = false,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+
+        // Direct send currently in flight in this process -> do nothing (never double-send).
+        assertEquals(
+                RescheduleAction.NO_OP,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = true,
+                        storedAlarmTimeMillis = past,
+                        firedAlarmTimeMillis = past,
+                        nowMillis = now,
+                        hasPendingWork = false,
+                        isInFlightInProcess = true,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+        assertEquals(
+                RescheduleAction.NO_OP,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = false,
+                        storedAlarmTimeMillis = past,
+                        firedAlarmTimeMillis = past,
+                        nowMillis = now,
+                        hasPendingWork = false,
+                        isInFlightInProcess = true,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+
+        // Already fired occurrence (e.g. killed after fired marker committed) never catches up again.
+        assertEquals(
+                RescheduleAction.REARM_ONLY,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = true,
+                        storedAlarmTimeMillis = past,
+                        firedAlarmTimeMillis = past,
+                        nowMillis = now,
+                        hasPendingWork = false,
+                        isInFlightInProcess = false,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+        assertEquals(
+                RescheduleAction.DISABLE_ONE_OFF,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = false,
+                        storedAlarmTimeMillis = past,
+                        firedAlarmTimeMillis = past,
+                        nowMillis = now,
+                        hasPendingWork = false,
+                        isInFlightInProcess = false,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+
+        // Genuinely missed alarm (fired marker != stored alarm time) catches up or skips.
+        assertEquals(
+                RescheduleAction.CATCH_UP_AND_REARM,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = true,
+                        storedAlarmTimeMillis = past,
+                        firedAlarmTimeMillis = past - 3_600_000L,
+                        nowMillis = now,
+                        hasPendingWork = false,
+                        isInFlightInProcess = false,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+        assertEquals(
+                RescheduleAction.CATCH_UP_ONE_OFF,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = false,
+                        storedAlarmTimeMillis = past,
+                        firedAlarmTimeMillis = 0L,
+                        nowMillis = now,
+                        hasPendingWork = false,
+                        isInFlightInProcess = false,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+        assertEquals(
+                RescheduleAction.REARM_ONLY,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = true,
+                        storedAlarmTimeMillis = past,
+                        firedAlarmTimeMillis = 0L,
+                        nowMillis = now,
+                        hasPendingWork = false,
+                        isInFlightInProcess = false,
+                        sendIfMissed = false,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+        assertEquals(
+                RescheduleAction.DISABLE_ONE_OFF,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = false,
+                        storedAlarmTimeMillis = past,
+                        firedAlarmTimeMillis = 0L,
+                        nowMillis = now,
+                        hasPendingWork = false,
+                        isInFlightInProcess = false,
+                        sendIfMissed = false,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+
+        // Future or unset alarm simply re-arms.
+        assertEquals(
+                RescheduleAction.REARM_ONLY,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = true,
+                        storedAlarmTimeMillis = future,
+                        firedAlarmTimeMillis = 0L,
+                        nowMillis = now,
+                        hasPendingWork = false,
+                        isInFlightInProcess = false,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+        assertEquals(
+                RescheduleAction.REARM_ONLY,
+                SmsDeliveryPolicy.decideRescheduleAction(
+                        isRecurring = false,
+                        storedAlarmTimeMillis = 0L,
+                        firedAlarmTimeMillis = 0L,
+                        nowMillis = now,
+                        hasPendingWork = false,
+                        isInFlightInProcess = false,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+    }
+
+    @Test
+    fun planRetryBoundsInexactStrictToleranceAndCapsBeforeNextOccurrence() {
+        val anchor = 1_000_000_000L
+        val min = 60_000L
+        val noService = mapOf("0400000001" to setOf(SmsDeliveryPolicy.RESULT_ERROR_NO_SERVICE))
+        val genericFailure = mapOf("0400000001" to setOf(SmsDeliveryPolicy.RESULT_ERROR_GENERIC_FAILURE))
+
+        // !sendIfMissed + wasInexactAlarm is bounded to 15 min even when cutoff is NO_LIMIT.
+        val clampedInexact =
+                SmsDeliveryPolicy.planRetry(
+                        1, 0, noService, 0, anchor, anchor + 14 * min + 20_000L,
+                        sendIfMissed = false,
+                        missedCutoffMinutes = SmsSchedule.CUTOFF_NO_LIMIT,
+                        wasInexactAlarm = true
+                ) as RetryDecision.RetryAfter
+        assertEquals(40_000L, clampedInexact.delayMs)
+        assertEquals(
+                RetryDecision.GiveUp,
+                SmsDeliveryPolicy.planRetry(
+                        1, 0, noService, 0, anchor, anchor + 15 * min - 10_000L,
+                        sendIfMissed = false,
+                        missedCutoffMinutes = SmsSchedule.CUTOFF_NO_LIMIT,
+                        wasInexactAlarm = true
+                )
+        )
+
+        // Smaller finite cutoff still wins over 15 min inexact tolerance.
+        val smallerCutoff =
+                SmsDeliveryPolicy.planRetry(
+                        1, 0, noService, 0, anchor, anchor + 9 * min + 30_000L,
+                        sendIfMissed = false,
+                        missedCutoffMinutes = 10,
+                        wasInexactAlarm = true
+                ) as RetryDecision.RetryAfter
+        assertEquals(30_000L, smallerCutoff.delayMs)
+
+        // Hourly schedule with NO_LIMIT caps retries at nextOccurrence - 60s.
+        val nextHourly = anchor + 60 * min
+        val clampedHourly =
+                SmsDeliveryPolicy.planRetry(
+                        1, 0, noService, 4, anchor, anchor + 58 * min + 20_000L,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = SmsSchedule.CUTOFF_NO_LIMIT,
+                        wasInexactAlarm = false,
+                        nextOccurrenceMillis = nextHourly
+                ) as RetryDecision.RetryAfter
+        assertEquals(40_000L, clampedHourly.delayMs)
+        assertEquals(
+                RetryDecision.GiveUp,
+                SmsDeliveryPolicy.planRetry(
+                        1, 0, noService, 4, anchor, anchor + 59 * min - 10_000L,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = SmsSchedule.CUTOFF_NO_LIMIT,
+                        wasInexactAlarm = false,
+                        nextOccurrenceMillis = nextHourly
+                )
+        )
+
+        // Non-transient retry also gives up when nextOccurrence - 60s is too close.
+        assertEquals(
+                RetryDecision.GiveUp,
+                SmsDeliveryPolicy.planRetry(
+                        1, 0, genericFailure, 0, anchor, anchor + 59 * min - 5_000L,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = SmsSchedule.CUTOFF_NO_LIMIT,
+                        wasInexactAlarm = false,
+                        nextOccurrenceMillis = nextHourly
+                )
+        )
+
+        // Daily schedule with NO_LIMIT still hits the 6h cap before next occurrence.
+        val nextDaily = anchor + 24 * 60 * min
+        assertEquals(
+                RetryDecision.GiveUp,
+                SmsDeliveryPolicy.planRetry(
+                        1, 0, noService, 4, anchor, anchor + 6 * 60 * min - 5_000L,
+                        sendIfMissed = true,
+                        missedCutoffMinutes = SmsSchedule.CUTOFF_NO_LIMIT,
+                        wasInexactAlarm = false,
+                        nextOccurrenceMillis = nextDaily
+                )
+        )
     }
 }

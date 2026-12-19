@@ -2,15 +2,20 @@ package com.elias.autosms.worker
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.elias.autosms.data.SmsScheduleDatabase
+import com.elias.autosms.utils.SmsScheduleManager
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 
 class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -44,7 +49,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 sendRunId: String = UUID.randomUUID().toString(),
                 existingWorkPolicy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE,
                 skipLatenessCheck: Boolean = false
-        ) {
+        ): Operation {
             val inputData = workDataOf(
                     KEY_SCHEDULE_ID to scheduleId,
                     KEY_CONTACT_NAME to contactName,
@@ -60,7 +65,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             if (SmsDeliveryPolicy.shouldUseExpeditedWork(Build.VERSION.SDK_INT, initialDelayMs = 0L)) {
                 builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             }
-            WorkManager.getInstance(context)
+            return WorkManager.getInstance(context)
                     .enqueueUniqueWork(workName(scheduleId), existingWorkPolicy, builder.build())
         }
 
@@ -76,7 +81,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 firstAttemptTime: Long,
                 delayMs: Long,
                 existingWorkPolicy: ExistingWorkPolicy
-        ) {
+        ): Operation {
             val inputData = workDataOf(
                     KEY_SCHEDULE_ID to scheduleId,
                     KEY_CONTACT_NAME to contactName,
@@ -93,7 +98,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                             .setInputData(inputData)
                             .setInitialDelay(delayMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
                             .build()
-            WorkManager.getInstance(context)
+            return WorkManager.getInstance(context)
                     .enqueueUniqueWork(workName(scheduleId), existingWorkPolicy, request)
         }
     }
@@ -106,6 +111,26 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         val retryAttempt = inputData.getInt(KEY_RETRY_ATTEMPT, runAttemptCount)
         val firstAttemptTime = inputData.getLong(KEY_FIRST_ATTEMPT_TIME, System.currentTimeMillis())
         val skipInitialLatenessCheck = inputData.getBoolean(KEY_SKIP_LATENESS_CHECK, false)
+
+        if (retryAttempt == 0 && scheduleId != -1L) {
+            try {
+                val schedule =
+                        SmsScheduleDatabase.getDatabase(applicationContext)
+                                .smsScheduleDao()
+                                .getScheduleById(scheduleId)
+                if (schedule != null && schedule.isEnabled && schedule.isRecurring) {
+                    SmsScheduleManager(applicationContext).scheduleRepeatingWork(
+                            schedule,
+                            isRescheduleForNextInterval = true,
+                            previousScheduledTime = scheduledTime
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("SmsWorker", "Failed to pre-arm next alarm for schedule $scheduleId", e)
+            }
+        }
 
         return SmsSendRunner.execute(
                 context = applicationContext,

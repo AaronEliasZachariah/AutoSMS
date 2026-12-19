@@ -6,13 +6,18 @@ import android.content.Intent
 import android.os.PowerManager
 import android.util.Log
 import androidx.work.ExistingWorkPolicy
+import androidx.work.Operation
 import androidx.work.WorkManager
 import com.elias.autosms.data.SmsScheduleDatabase
 import com.elias.autosms.utils.SmsPermission
+import com.elias.autosms.utils.SmsScheduleManager
+import com.elias.autosms.worker.LatenessDecision
+import com.elias.autosms.worker.SendRunOutcome
 import com.elias.autosms.worker.SmsDeliveryPolicy
 import com.elias.autosms.worker.SmsSendRunner
 import com.elias.autosms.worker.SmsWorker
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,7 +44,12 @@ class AlarmReceiver : BroadcastReceiver() {
         val phoneNumber = intent.getStringExtra(SmsWorker.KEY_PHONE_NUMBER) ?: ""
         val scheduledTime = intent.getLongExtra(SmsWorker.KEY_SCHEDULED_TIME, 0L)
         val wasInexactAlarm = intent.getBooleanExtra(SmsWorker.KEY_INEXACT_ALARM, false)
-        val sendRunId = UUID.randomUUID().toString()
+        val sendRunId =
+                SmsDeliveryPolicy.occurrenceRunId(
+                        scheduleId = scheduleId,
+                        scheduledTimeMillis = scheduledTime,
+                        fallbackId = UUID.randomUUID().toString()
+                )
 
         Log.d(TAG, "Alarm fired for schedule $scheduleId ($contactName, inexact=$wasInexactAlarm)")
 
@@ -59,10 +69,56 @@ class AlarmReceiver : BroadcastReceiver() {
                     null
                 }
 
+        markInFlight(scheduleId)
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            var effectiveInexact = wasInexactAlarm
+            var latenessChecked = false
             try {
+                val scheduleManager = SmsScheduleManager(appContext)
+                scheduleManager.markAlarmFired(scheduleId, scheduledTime)
+                effectiveInexact = wasInexactAlarm || !scheduleManager.canScheduleExact()
+
                 val database = SmsScheduleDatabase.getDatabase(appContext)
                 val schedule = database.smsScheduleDao().getScheduleById(scheduleId)
+
+                if (schedule != null && schedule.isEnabled && schedule.isRecurring) {
+                    scheduleManager.scheduleRepeatingWork(
+                            schedule,
+                            isRescheduleForNextInterval = true,
+                            previousScheduledTime = scheduledTime
+                    )
+                }
+
+                if (schedule != null && schedule.isEnabled && scheduledTime > 0L) {
+                    val now = System.currentTimeMillis()
+                    val decision =
+                            SmsDeliveryPolicy.evaluateLateness(
+                                    scheduledTimeMillis = scheduledTime,
+                                    nowMillis = now,
+                                    sendIfMissed = schedule.sendIfMissed,
+                                    missedCutoffMinutes = schedule.missedCutoffMinutes,
+                                    wasInexactAlarm = effectiveInexact
+                            )
+                    if (decision != LatenessDecision.SEND) {
+                        val diffMinutes = (now - scheduledTime).coerceAtLeast(0L) / 60_000L
+                        Log.w(
+                                TAG,
+                                "Skipping SMS for schedule $scheduleId ($decision, ${diffMinutes}min late, " +
+                                        "inexact=$effectiveInexact)"
+                        )
+                        if (SmsDeliveryPolicy.shouldDisableOneOffAfterRun(
+                                        isRecurring = schedule.isRecurring,
+                                        outcome = SendRunOutcome.SKIPPED_LATE
+                                )
+                        ) {
+                            database.smsScheduleDao().updateEnabled(scheduleId, false)
+                            scheduleManager.clearStoredAlarm(scheduleId)
+                        }
+                        return@launch
+                    }
+                    latenessChecked = true
+                }
+
                 val recipientCount =
                         when {
                             schedule == null -> 0
@@ -85,11 +141,11 @@ class AlarmReceiver : BroadcastReceiver() {
                             context = appContext,
                             scheduleId = scheduleId,
                             scheduledTime = scheduledTime,
-                            wasInexactAlarm = wasInexactAlarm,
+                            wasInexactAlarm = effectiveInexact,
                             sendRunId = sendRunId,
                             attemptIndex = 0,
                             firstAttemptTime = System.currentTimeMillis(),
-                            skipInitialLatenessCheck = false,
+                            skipInitialLatenessCheck = latenessChecked,
                             callbackTimeoutMs = SmsDeliveryPolicy.DIRECT_SEND_CALLBACK_TIMEOUT_MS,
                             fromWorker = false
                     )
@@ -98,32 +154,39 @@ class AlarmReceiver : BroadcastReceiver() {
                             TAG,
                             "Schedule $scheduleId has $recipientCount recipients; handing off to SmsWorker"
                     )
-                    SmsWorker.enqueueImmediate(
-                            context = appContext,
-                            scheduleId = scheduleId,
-                            contactName = contactName,
-                            phoneNumber = phoneNumber,
-                            scheduledTime = scheduledTime,
-                            wasInexactAlarm = wasInexactAlarm,
-                            sendRunId = sendRunId,
-                            existingWorkPolicy = ExistingWorkPolicy.REPLACE,
-                            skipLatenessCheck = false
-                    )
+                    val op =
+                            SmsWorker.enqueueImmediate(
+                                    context = appContext,
+                                    scheduleId = scheduleId,
+                                    contactName = contactName,
+                                    phoneNumber = phoneNumber,
+                                    scheduledTime = scheduledTime,
+                                    wasInexactAlarm = effectiveInexact,
+                                    sendRunId = sendRunId,
+                                    existingWorkPolicy = ExistingWorkPolicy.REPLACE,
+                                    skipLatenessCheck = latenessChecked
+                            )
+                    awaitEnqueue(op)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Direct alarm handling failed for $scheduleId; falling back to SmsWorker", e)
-                SmsWorker.enqueueImmediate(
-                        context = appContext,
-                        scheduleId = scheduleId,
-                        contactName = contactName,
-                        phoneNumber = phoneNumber,
-                        scheduledTime = scheduledTime,
-                        wasInexactAlarm = wasInexactAlarm,
-                        sendRunId = sendRunId,
-                        existingWorkPolicy = ExistingWorkPolicy.REPLACE,
-                        skipLatenessCheck = false
-                )
+                val op =
+                        SmsWorker.enqueueImmediate(
+                                context = appContext,
+                                scheduleId = scheduleId,
+                                contactName = contactName,
+                                phoneNumber = phoneNumber,
+                                scheduledTime = scheduledTime,
+                                wasInexactAlarm = effectiveInexact,
+                                sendRunId = sendRunId,
+                                existingWorkPolicy = ExistingWorkPolicy.REPLACE,
+                                skipLatenessCheck = latenessChecked
+                        )
+                awaitEnqueue(op)
             } finally {
+                unmarkInFlight(scheduleId)
                 try {
                     if (wakeLock?.isHeld == true) wakeLock.release()
                 } catch (_: Exception) {
@@ -133,7 +196,36 @@ class AlarmReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun awaitEnqueue(op: Operation) {
+        try {
+            op.result.get()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not await WorkManager enqueue", e)
+        }
+    }
+
     companion object {
         private const val TAG = "AlarmReceiver"
+        private val inFlightLock = Any()
+        private val inFlightCounts = HashMap<Long, Int>()
+
+        fun isInFlight(scheduleId: Long): Boolean =
+                synchronized(inFlightLock) { (inFlightCounts[scheduleId] ?: 0) > 0 }
+
+        private fun markInFlight(scheduleId: Long) {
+            synchronized(inFlightLock) {
+                inFlightCounts[scheduleId] = (inFlightCounts[scheduleId] ?: 0) + 1
+            }
+        }
+
+        private fun unmarkInFlight(scheduleId: Long) {
+            synchronized(inFlightLock) {
+                val next = (inFlightCounts[scheduleId] ?: 0) - 1
+                if (next <= 0) inFlightCounts.remove(scheduleId)
+                else inFlightCounts[scheduleId] = next
+            }
+        }
     }
 }

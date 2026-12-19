@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.core.content.edit
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
+import androidx.work.Operation
 import com.elias.autosms.data.GroupResolution
 import com.elias.autosms.data.GroupResolver
 import com.elias.autosms.data.PhoneNumbers
@@ -143,10 +144,18 @@ object SmsSendRunner {
             // (a retry, AlarmReceiver -> SmsWorker handoff, or rerun after kill). Never double-send.
             val alreadySent = loadProgress(appContext, scheduleId, sendRunId)
             val pending = recipients.filter { it.number !in alreadySent }
+            if (pending.isEmpty()) {
+                Log.d(
+                        TAG,
+                        "Schedule $scheduleId (run=$sendRunId) already handed off to all recipients, skipping duplicate"
+                )
+                outcome = SendRunOutcome.SENT
+                return ListenableWorker.Result.success()
+            }
 
             if (!SmsPermission.isGranted(appContext)) {
                 val posted = deliverViaNotification(appContext, schedule, pending, recipients)
-                clearProgress(appContext, scheduleId)
+                if (alreadySent.isEmpty()) clearProgress(appContext, scheduleId)
                 outcome =
                         if (alreadySent.isNotEmpty()) SendRunOutcome.SENT
                         else if (posted) SendRunOutcome.FALLBACK_NOTIFIED
@@ -174,17 +183,19 @@ object SmsSendRunner {
                         TAG,
                         "Schedule $scheduleId has $totalParts SMS parts; handing off to SmsWorker for paced sending"
                 )
-                SmsWorker.enqueueImmediate(
-                        context = appContext,
-                        scheduleId = scheduleId,
-                        contactName = schedule.contactName,
-                        phoneNumber = schedule.phoneNumber,
-                        scheduledTime = scheduledTime,
-                        wasInexactAlarm = effectiveInexact,
-                        sendRunId = sendRunId,
-                        existingWorkPolicy = ExistingWorkPolicy.REPLACE,
-                        skipLatenessCheck = false
-                )
+                val op =
+                        SmsWorker.enqueueImmediate(
+                                context = appContext,
+                                scheduleId = scheduleId,
+                                contactName = schedule.contactName,
+                                phoneNumber = schedule.phoneNumber,
+                                scheduledTime = scheduledTime,
+                                wasInexactAlarm = effectiveInexact,
+                                sendRunId = sendRunId,
+                                existingWorkPolicy = ExistingWorkPolicy.REPLACE,
+                                skipLatenessCheck = true
+                        )
+                awaitEnqueue(op)
                 outcome = SendRunOutcome.RETRY_SCHEDULED
                 return ListenableWorker.Result.success()
             }
@@ -264,6 +275,20 @@ object SmsSendRunner {
                         (it.number in alreadySent && it !in unconfirmed) || it in batchResult.sent
                     }
 
+            val nextOccurrenceMillis =
+                    if (schedule.isRecurring) {
+                        val stored = smsScheduleManager.getStoredAlarmTime(scheduleId)
+                        if (stored > anchorTimeMillis) stored
+                        else
+                                SmsScheduleManager.nextTriggerAt(
+                                        schedule,
+                                        anchorTimeMillis,
+                                        lastSentAtMillis = anchorTimeMillis
+                                )
+                    } else {
+                        0L
+                    }
+
             val retryDecision =
                     SmsDeliveryPolicy.planRetry(
                             failedCount = failed.size,
@@ -274,26 +299,29 @@ object SmsSendRunner {
                             nowMillis = System.currentTimeMillis(),
                             sendIfMissed = schedule.sendIfMissed,
                             missedCutoffMinutes = schedule.missedCutoffMinutes,
-                            wasInexactAlarm = effectiveInexact
+                            wasInexactAlarm = effectiveInexact,
+                            nextOccurrenceMillis = nextOccurrenceMillis
                     )
 
             if (retryDecision is RetryDecision.RetryAfter) {
                 if (showProgress) SmsFallbackNotifier.cancelSendProgress(appContext, scheduleId)
-                SmsWorker.enqueueRetry(
-                        context = appContext,
-                        scheduleId = scheduleId,
-                        contactName = schedule.contactName,
-                        phoneNumber = schedule.phoneNumber,
-                        scheduledTime = scheduledTime,
-                        wasInexactAlarm = effectiveInexact,
-                        sendRunId = sendRunId,
-                        retryAttempt = attemptIndex + 1,
-                        firstAttemptTime = effectiveFirstAttemptTime,
-                        delayMs = retryDecision.delayMs,
-                        existingWorkPolicy =
-                                if (fromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE
-                                else ExistingWorkPolicy.REPLACE
-                )
+                val op =
+                        SmsWorker.enqueueRetry(
+                                context = appContext,
+                                scheduleId = scheduleId,
+                                contactName = schedule.contactName,
+                                phoneNumber = schedule.phoneNumber,
+                                scheduledTime = scheduledTime,
+                                wasInexactAlarm = effectiveInexact,
+                                sendRunId = sendRunId,
+                                retryAttempt = attemptIndex + 1,
+                                firstAttemptTime = effectiveFirstAttemptTime,
+                                delayMs = retryDecision.delayMs,
+                                existingWorkPolicy =
+                                        if (fromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE
+                                        else ExistingWorkPolicy.REPLACE
+                        )
+                if (!fromWorker) awaitEnqueue(op)
                 Log.w(
                         TAG,
                         "Schedule $scheduleId: ${failed.size} recipient(s) failed " +
@@ -311,7 +339,6 @@ object SmsSendRunner {
                         false
                     }
 
-            clearProgress(appContext, scheduleId)
             Log.d(
                     TAG,
                     "Schedule $scheduleId finished: sent=${confirmedSent.size}/${recipients.size}, " +
@@ -366,6 +393,7 @@ object SmsSendRunner {
                 ListenableWorker.Result.success()
             }
         } catch (e: CancellationException) {
+            outcome = SendRunOutcome.CANCELLED
             if (scheduleId != -1L) SmsFallbackNotifier.cancelSendProgress(appContext, scheduleId)
             throw e
         } catch (e: Exception) {
@@ -384,30 +412,35 @@ object SmsSendRunner {
                         } catch (_: Exception) {
                             null
                         }
-                SmsWorker.enqueueRetry(
-                        context = appContext,
-                        scheduleId = scheduleId,
-                        contactName = schedule?.contactName ?: "",
-                        phoneNumber = schedule?.phoneNumber ?: "",
-                        scheduledTime = scheduledTime,
-                        wasInexactAlarm = effectiveInexact,
-                        sendRunId = sendRunId,
-                        retryAttempt = attemptIndex + 1,
-                        firstAttemptTime = effectiveFirstAttemptTime,
-                        delayMs = delayMs,
-                        existingWorkPolicy =
-                                if (fromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE
-                                else ExistingWorkPolicy.REPLACE
-                )
+                val op =
+                        SmsWorker.enqueueRetry(
+                                context = appContext,
+                                scheduleId = scheduleId,
+                                contactName = schedule?.contactName ?: "",
+                                phoneNumber = schedule?.phoneNumber ?: "",
+                                scheduledTime = scheduledTime,
+                                wasInexactAlarm = effectiveInexact,
+                                sendRunId = sendRunId,
+                                retryAttempt = attemptIndex + 1,
+                                firstAttemptTime = effectiveFirstAttemptTime,
+                                delayMs = delayMs,
+                                existingWorkPolicy =
+                                        if (fromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE
+                                        else ExistingWorkPolicy.REPLACE
+                        )
+                if (!fromWorker) awaitEnqueue(op)
                 outcome = SendRunOutcome.RETRY_SCHEDULED
                 ListenableWorker.Result.success()
             } else {
-                clearProgress(appContext, scheduleId)
+                if (loadProgress(appContext, scheduleId, sendRunId).isEmpty()) {
+                    clearProgress(appContext, scheduleId)
+                }
                 outcome = SendRunOutcome.PERMANENT_FAILURE
                 ListenableWorker.Result.failure()
             }
         } finally {
             withContext(NonCancellable) {
+                if (outcome == SendRunOutcome.CANCELLED) return@withContext
                 // Re-fetch the schedule from DB to get the LATEST state
                 // This prevents race conditions where the user changed isRecurring between
                 // when we first fetched and now (e.g. recurring -> non-recurring edit)
@@ -516,7 +549,17 @@ object SmsSendRunner {
         }
     }
 
-    private fun clearProgress(context: Context, scheduleId: Long) =
+    private fun awaitEnqueue(op: Operation) {
+        try {
+            op.result.get()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not await WorkManager enqueue", e)
+        }
+    }
+
+    internal fun clearProgress(context: Context, scheduleId: Long) =
             progressPrefs(context).edit(commit = true) { remove(progressKey(scheduleId)) }
 
     private fun callbackToken(sendRunId: String, runNonce: String, recipientIndex: Int) =

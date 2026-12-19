@@ -1,7 +1,6 @@
 package com.elias.autosms.worker
 
 import com.elias.autosms.data.SmsSchedule
-import kotlin.math.abs
 
 enum class LatenessDecision {
     SEND,
@@ -21,7 +20,16 @@ enum class SendRunOutcome {
     SKIPPED_LATE,
     SKIPPED_GROUP_MISSING,
     RETRY_SCHEDULED,
+    CANCELLED,
     PERMANENT_FAILURE
+}
+
+enum class RescheduleAction {
+    NO_OP,
+    REARM_ONLY,
+    CATCH_UP_AND_REARM,
+    CATCH_UP_ONE_OFF,
+    DISABLE_ONE_OFF
 }
 
 /**
@@ -47,10 +55,12 @@ object SmsDeliveryPolicy {
     )
 
     const val DIRECT_SEND_MAX_RECIPIENTS = 3
-    const val DIRECT_SEND_CALLBACK_TIMEOUT_MS = 7_000L
-    const val DIRECT_SEND_WAKE_LOCK_TIMEOUT_MS = 10_000L
+    const val DIRECT_SEND_CALLBACK_TIMEOUT_MS = 20_000L
+    const val DIRECT_SEND_WAKE_LOCK_TIMEOUT_MS = 30_000L
 
     const val EXACT_ALARM_STRICT_TOLERANCE_MINUTES = 1L
+    const val INEXACT_ALARM_TOLERANCE_MINUTES = 15L
+    const val NEXT_OCCURRENCE_RETRY_BUFFER_MS = 60_000L
 
     const val NON_TRANSIENT_MAX_ATTEMPTS = 3
     val NON_TRANSIENT_BACKOFF_MS = longArrayOf(30_000L, 60_000L)
@@ -74,6 +84,52 @@ object SmsDeliveryPolicy {
     fun shouldSendDirectlyInReceiver(recipientCount: Int): Boolean =
             recipientCount in 1..DIRECT_SEND_MAX_RECIPIENTS
 
+    fun occurrenceRunId(
+            scheduleId: Long,
+            scheduledTimeMillis: Long,
+            fallbackId: String = ""
+    ): String =
+            if (scheduledTimeMillis > 0L) "$scheduleId@$scheduledTimeMillis" else fallbackId
+
+    fun decideRescheduleAction(
+            isRecurring: Boolean,
+            storedAlarmTimeMillis: Long,
+            firedAlarmTimeMillis: Long,
+            nowMillis: Long,
+            hasPendingWork: Boolean,
+            isInFlightInProcess: Boolean,
+            sendIfMissed: Boolean,
+            missedCutoffMinutes: Int,
+            wasInexactAlarm: Boolean
+    ): RescheduleAction {
+        if (hasPendingWork) {
+            return if (isRecurring) RescheduleAction.REARM_ONLY else RescheduleAction.NO_OP
+        }
+        if (isInFlightInProcess) {
+            return RescheduleAction.NO_OP
+        }
+        if (storedAlarmTimeMillis > 0L && storedAlarmTimeMillis < nowMillis) {
+            if (firedAlarmTimeMillis == storedAlarmTimeMillis) {
+                return if (isRecurring) RescheduleAction.REARM_ONLY else RescheduleAction.DISABLE_ONE_OFF
+            }
+            val shouldCatchUp =
+                    shouldCatchUpMissedAlarm(
+                            missedTimeMillis = storedAlarmTimeMillis,
+                            nowMillis = nowMillis,
+                            sendIfMissed = sendIfMissed,
+                            missedCutoffMinutes = missedCutoffMinutes,
+                            wasInexactAlarm = wasInexactAlarm
+                    )
+            return when {
+                shouldCatchUp && isRecurring -> RescheduleAction.CATCH_UP_AND_REARM
+                shouldCatchUp -> RescheduleAction.CATCH_UP_ONE_OFF
+                isRecurring -> RescheduleAction.REARM_ONLY
+                else -> RescheduleAction.DISABLE_ONE_OFF
+            }
+        }
+        return RescheduleAction.REARM_ONLY
+    }
+
     fun evaluateLateness(
             scheduledTimeMillis: Long,
             nowMillis: Long,
@@ -86,8 +142,13 @@ object SmsDeliveryPolicy {
         if (missedCutoffMinutes != SmsSchedule.CUTOFF_NO_LIMIT && diffMinutes > missedCutoffMinutes) {
             return LatenessDecision.SKIP_PAST_CUTOFF
         }
-        if (!sendIfMissed && !wasInexactAlarm && diffMinutes > EXACT_ALARM_STRICT_TOLERANCE_MINUTES) {
-            return LatenessDecision.SKIP_STRICT_LATE
+        if (!sendIfMissed) {
+            val tolerance =
+                    if (wasInexactAlarm) INEXACT_ALARM_TOLERANCE_MINUTES
+                    else EXACT_ALARM_STRICT_TOLERANCE_MINUTES
+            if (diffMinutes > tolerance) {
+                return LatenessDecision.SKIP_STRICT_LATE
+            }
         }
         return LatenessDecision.SEND
     }
@@ -101,7 +162,13 @@ object SmsDeliveryPolicy {
     ): Boolean {
         if (!sendIfMissed && !wasInexactAlarm) return false
         val diffMinutes = (nowMillis - missedTimeMillis).coerceAtLeast(0L) / 60_000L
-        return missedCutoffMinutes == SmsSchedule.CUTOFF_NO_LIMIT || diffMinutes <= missedCutoffMinutes
+        if (missedCutoffMinutes != SmsSchedule.CUTOFF_NO_LIMIT && diffMinutes > missedCutoffMinutes) {
+            return false
+        }
+        if (!sendIfMissed && wasInexactAlarm) {
+            return diffMinutes <= INEXACT_ALARM_TOLERANCE_MINUTES
+        }
+        return true
     }
 
     fun isTransientRadioFailure(failureCodes: Map<String, Set<Int>>): Boolean =
@@ -124,19 +191,32 @@ object SmsDeliveryPolicy {
             nowMillis: Long,
             sendIfMissed: Boolean,
             missedCutoffMinutes: Int,
-            wasInexactAlarm: Boolean
+            wasInexactAlarm: Boolean,
+            nextOccurrenceMillis: Long = 0L
     ): RetryDecision {
         if (failedCount <= 0 || unsentCount > 0) return RetryDecision.GiveUp
 
         val strictExactWindow = !sendIfMissed && !wasInexactAlarm
-        val deadlineMillis =
+        val baseDeadlineMillis =
                 when {
                     strictExactWindow ->
                         anchorTimeMillis + EXACT_ALARM_STRICT_TOLERANCE_MINUTES * 60_000L
+                    !sendIfMissed && wasInexactAlarm -> {
+                        val inexactDeadline =
+                                anchorTimeMillis + INEXACT_ALARM_TOLERANCE_MINUTES * 60_000L
+                        if (missedCutoffMinutes == SmsSchedule.CUTOFF_NO_LIMIT) inexactDeadline
+                        else minOf(inexactDeadline, anchorTimeMillis + missedCutoffMinutes.coerceAtLeast(1) * 60_000L)
+                    }
                     missedCutoffMinutes == SmsSchedule.CUTOFF_NO_LIMIT ->
                         anchorTimeMillis + NO_LIMIT_MAX_RETRY_WINDOW_MS
                     else ->
                         anchorTimeMillis + missedCutoffMinutes.coerceAtLeast(1) * 60_000L
+                }
+        val deadlineMillis =
+                if (nextOccurrenceMillis > 0L) {
+                    minOf(baseDeadlineMillis, nextOccurrenceMillis - NEXT_OCCURRENCE_RETRY_BUFFER_MS)
+                } else {
+                    baseDeadlineMillis
                 }
 
         if (isRateLimitFailure(failureCodes)) {
@@ -165,14 +245,22 @@ object SmsDeliveryPolicy {
 
         if (attemptIndex >= NON_TRANSIENT_MAX_ATTEMPTS - 1) return RetryDecision.GiveUp
         val delayMs = NON_TRANSIENT_BACKOFF_MS[attemptIndex.coerceAtMost(NON_TRANSIENT_BACKOFF_MS.lastIndex)]
-        return RetryDecision.RetryAfter(delayMs, isTransient = false)
+        return if (nextOccurrenceMillis > 0L) {
+            val remainingMillis = deadlineMillis - nowMillis
+            if (remainingMillis < MIN_FINAL_RETRY_DELAY_MS) RetryDecision.GiveUp
+            else RetryDecision.RetryAfter(minOf(delayMs, remainingMillis), isTransient = false)
+        } else {
+            RetryDecision.RetryAfter(delayMs, isTransient = false)
+        }
     }
 
     fun shouldDisableOneOffAfterRun(isRecurring: Boolean, outcome: SendRunOutcome): Boolean =
-            !isRecurring && outcome != SendRunOutcome.RETRY_SCHEDULED
+            !isRecurring &&
+                    outcome != SendRunOutcome.RETRY_SCHEDULED &&
+                    outcome != SendRunOutcome.CANCELLED
 
     fun computeEffectiveLastSentAt(scheduledTimeMillis: Long, actualSendMillis: Long): Long =
-            if (scheduledTimeMillis > 0L && abs(actualSendMillis - scheduledTimeMillis) < 60_000L) {
+            if (scheduledTimeMillis > 0L) {
                 scheduledTimeMillis
             } else {
                 actualSendMillis - (actualSendMillis % 60_000L)

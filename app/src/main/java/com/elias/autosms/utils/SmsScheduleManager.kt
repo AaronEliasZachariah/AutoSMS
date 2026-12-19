@@ -10,6 +10,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.receiver.AlarmReceiver
+import com.elias.autosms.worker.SmsSendRunner
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -66,7 +67,8 @@ class SmsScheduleManager(private val context: Context) {
                         }
                     }
                 } else {
-                    nextTriggerAt(schedule, effectiveNow)
+                    val lastSentAt = if (schedule.isRecurring) getLastSentTime(schedule.id) else 0L
+                    nextTriggerAt(schedule, effectiveNow, lastSentAtMillis = lastSentAt)
                 }
 
         // "show" intent — tapping the alarm icon in the status bar opens the app
@@ -169,8 +171,10 @@ class SmsScheduleManager(private val context: Context) {
                         .remove("alarm_inexact_$scheduleId")
         if (clearSendHistory) {
             editor.remove("last_sent_$scheduleId")
+            editor.remove("fired_$scheduleId")
         }
         editor.apply()
+        SmsSendRunner.clearProgress(context, scheduleId)
 
         Log.d("SmsScheduleManager", "Cancelled alarm + work for schedule ID: $scheduleId")
     }
@@ -215,6 +219,15 @@ class SmsScheduleManager(private val context: Context) {
 
     fun getLastSentTime(scheduleId: Long): Long {
         return alarmPrefs.getLong("last_sent_$scheduleId", 0L)
+    }
+
+    fun markAlarmFired(scheduleId: Long, scheduledTimeMillis: Long) {
+        if (scheduledTimeMillis <= 0L) return
+        alarmPrefs.edit().putLong("fired_$scheduleId", scheduledTimeMillis).commit()
+    }
+
+    fun getFiredAlarmTime(scheduleId: Long): Long {
+        return alarmPrefs.getLong("fired_$scheduleId", 0L)
     }
 
     fun hasPendingWork(scheduleId: Long): Boolean =
@@ -327,9 +340,16 @@ class SmsScheduleManager(private val context: Context) {
                 anchor.set(Calendar.DAY_OF_MONTH, minOf(originalDayOfMonth, maxDay))
             }
 
+            val minAfterMillis =
+                    if (schedule.isRecurring && lastSentAtMillis > 0L) {
+                        maxOf(now.timeInMillis, lastSentAtMillis)
+                    } else {
+                        now.timeInMillis
+                    }
+
             // if the anchor is way in the past, jump forward in big steps so we don't loop forever
-            if (anchor.timeInMillis < now.timeInMillis) {
-                val diffMillis = now.timeInMillis - anchor.timeInMillis
+            if (anchor.timeInMillis < minAfterMillis) {
+                val diffMillis = minAfterMillis - anchor.timeInMillis
 
                 // under-shoot a bit so the loop below can handle DST and month-length edge cases
                 if (schedule.isRecurring) {
@@ -385,8 +405,8 @@ class SmsScheduleManager(private val context: Context) {
                 }
             }
 
-            // step forward until we're past "now" — that's our next run time
-            while (anchor.timeInMillis <= now.timeInMillis) {
+            // step forward until we're past "now" (and lastSentAtMillis for recurring) — that's our next run time
+            while (anchor.timeInMillis <= minAfterMillis) {
                 if (schedule.isRecurring) {
                     when (schedule.frequency) {
                         SmsSchedule.FREQUENCY_HOURLY -> {
