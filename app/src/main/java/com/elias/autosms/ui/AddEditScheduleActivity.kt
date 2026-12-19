@@ -102,6 +102,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private var scheduleId: Long = 0
     private var originalCreatedAt: Long = System.currentTimeMillis()
     private var selectedDateMillis: Long = MaterialDatePicker.todayInUtcMilliseconds()
+    private var optionsExpanded = false
     private var pendingSchedule: SmsSchedule? = null
     private var pendingRecipientCount: Int = 0
 
@@ -276,42 +277,6 @@ class AddEditScheduleActivity : AppCompatActivity() {
         binding.buttonSave.setOnClickListener { saveSchedule() }
         binding.buttonCancel.setOnClickListener { finish() }
 
-        // debounced phone number input listener
-        binding.editTextPhoneNumber.addTextChangedListener(
-                object : TextWatcher {
-                    private var lastText = ""
-
-                    override fun beforeTextChanged(
-                            s: CharSequence?,
-                            start: Int,
-                            count: Int,
-                            after: Int
-                    ) {}
-                    override fun onTextChanged(
-                            s: CharSequence?,
-                            start: Int,
-                            before: Int,
-                            count: Int
-                    ) {}
-
-                    override fun afterTextChanged(s: Editable?) {
-                        val phoneNumber = s.toString().trim()
-
-                        if (phoneNumber != lastText) {
-                            lastText = phoneNumber
-
-                            if (phoneNumber.isNotEmpty()) {
-                                binding.textPhoneNumberDisplay.text =
-                                        getString(R.string.phone_display_format, phoneNumber)
-                                binding.textPhoneNumberDisplay.visibility = View.VISIBLE
-                            } else {
-                                binding.textPhoneNumberDisplay.visibility = View.GONE
-                            }
-                        }
-                    }
-                }
-        )
-
         // Setup frequency dropdown adapter
         val frequencyOptions = resources.getStringArray(R.array.frequency_options)
         val frequencyAdapter =
@@ -327,46 +292,33 @@ class AddEditScheduleActivity : AppCompatActivity() {
         // Handle frequency selection changes to show/hide custom period fields
         binding.autoCompleteFrequency.setOnItemClickListener { _, _, position, _ ->
             val selectedFrequency = frequencyOptions[position]
-            if (selectedFrequency == SmsSchedule.FREQUENCY_CUSTOM &&
-                            binding.switchRecurring.isChecked
-            ) {
-                binding.layoutCustomPeriod.visibility = View.VISIBLE
-            } else {
-                binding.layoutCustomPeriod.visibility = View.GONE
-            }
-            updateRecurrenceWarning()
-        }
-
-        binding.autoCompletePeriodUnit.setOnItemClickListener { _, _, _, _ ->
-            updateRecurrenceWarning()
+            binding.layoutCustomPeriod.visibility =
+                    if (selectedFrequency == SmsSchedule.FREQUENCY_CUSTOM && binding.switchRecurring.isChecked) {
+                        View.VISIBLE
+                    } else {
+                        View.GONE
+                    }
         }
 
         binding.switchRecurring.setOnCheckedChangeListener { _, isChecked ->
-            binding.inputLayoutFrequency.isEnabled = isChecked
-            binding.inputLayoutCustomPeriod.isEnabled = isChecked
-            binding.inputLayoutPeriodUnit.isEnabled = isChecked
-
-            val alpha = if (isChecked) 1.0f else 0.5f
-            binding.inputLayoutFrequency.alpha = alpha
-            binding.layoutCustomPeriod.alpha = alpha
-
-            // Show/hide custom recurrence fields based on current frequency selection
-            if (isChecked &&
-                            binding.autoCompleteFrequency.text.toString() ==
-                                    SmsSchedule.FREQUENCY_CUSTOM
-            ) {
-                binding.layoutCustomPeriod.visibility = View.VISIBLE
-            } else {
-                binding.layoutCustomPeriod.visibility = View.GONE
-            }
-            updateRecurrenceWarning()
+            binding.layoutRepeatDetails.visibility = if (isChecked) View.VISIBLE else View.GONE
+            binding.layoutCustomPeriod.visibility =
+                    if (isChecked && binding.autoCompleteFrequency.text.toString() == SmsSchedule.FREQUENCY_CUSTOM) {
+                        View.VISIBLE
+                    } else {
+                        View.GONE
+                    }
         }
 
         binding.switchRecurring.isChecked = false
-        binding.inputLayoutFrequency.isEnabled = false
-        binding.inputLayoutFrequency.alpha = 0.5f
+        binding.layoutRepeatDetails.visibility = View.GONE
 
-        updateRecurrenceWarning()
+        // -- Options (collapsed by default) --
+        binding.layoutOptionsHeader.setOnClickListener {
+            optionsExpanded = !optionsExpanded
+            applyOptionsExpanded()
+        }
+        applyOptionsExpanded()
 
         // -- send-if-missed toggle + cutoff dropdown --
         val cutoffOptions = resources.getStringArray(R.array.missed_cutoff_options)
@@ -374,15 +326,18 @@ class AddEditScheduleActivity : AppCompatActivity() {
         binding.autoCompleteMissedCutoff.setAdapter(cutoffAdapter)
 
         binding.switchSendIfMissed.isChecked = true
-        binding.inputLayoutMissedCutoff.isEnabled = true
-        binding.inputLayoutMissedCutoff.alpha = 1.0f
+        binding.inputLayoutMissedCutoff.visibility = View.VISIBLE
 
         binding.switchSendIfMissed.setOnCheckedChangeListener { _, isChecked ->
-            binding.inputLayoutMissedCutoff.isEnabled = isChecked
-            binding.inputLayoutMissedCutoff.alpha = if (isChecked) 1.0f else 0.5f
+            binding.inputLayoutMissedCutoff.visibility = if (isChecked) View.VISIBLE else View.GONE
         }
 
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
+    }
+
+    private fun applyOptionsExpanded() {
+        binding.layoutOptionsContent.visibility = if (optionsExpanded) View.VISIBLE else View.GONE
+        binding.iconOptionsExpand.rotation = if (optionsExpanded) 180f else 0f
     }
 
     private fun handleIntent() {
@@ -413,12 +368,9 @@ class AddEditScheduleActivity : AppCompatActivity() {
             updateDateDisplay()
 
             // --- fill in frequency, unit, and recurring state ---
-            binding.switchRecurring.isChecked = schedule.isRecurring
-
-            binding.inputLayoutFrequency.isEnabled = schedule.isRecurring
-            binding.inputLayoutFrequency.alpha = if (schedule.isRecurring) 1.0f else 0.5f
-
             binding.autoCompleteFrequency.setText(schedule.frequency, false)
+            binding.switchRecurring.isChecked = schedule.isRecurring
+            binding.layoutRepeatDetails.visibility = if (schedule.isRecurring) View.VISIBLE else View.GONE
 
             if (schedule.frequency == SmsSchedule.FREQUENCY_CUSTOM) {
                 if (schedule.isRecurring) binding.layoutCustomPeriod.visibility = View.VISIBLE
@@ -427,12 +379,10 @@ class AddEditScheduleActivity : AppCompatActivity() {
             } else {
                 binding.layoutCustomPeriod.visibility = View.GONE
             }
-            updateRecurrenceWarning()
 
             // --- send-if-missed ---
             binding.switchSendIfMissed.isChecked = schedule.sendIfMissed
-            binding.inputLayoutMissedCutoff.isEnabled = schedule.sendIfMissed
-            binding.inputLayoutMissedCutoff.alpha = if (schedule.sendIfMissed) 1.0f else 0.5f
+            binding.inputLayoutMissedCutoff.visibility = if (schedule.sendIfMissed) View.VISIBLE else View.GONE
             binding.autoCompleteMissedCutoff.setText(cutoffMinutesToLabel(schedule.missedCutoffMinutes), false)
         } else {
             title = getString(R.string.title_add_schedule)
@@ -594,23 +544,6 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private fun updateDateDisplay() {
         val format = SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault())
         binding.textSelectedDate.text = format.format(Date(selectedDateMillis))
-    }
-
-    private fun updateRecurrenceWarning() {
-        val isRecurring = binding.switchRecurring.isChecked
-        val frequency = binding.autoCompleteFrequency.text.toString()
-        val unit = binding.autoCompletePeriodUnit.text.toString()
-
-        val isHourly =
-                frequency == SmsSchedule.FREQUENCY_HOURLY ||
-                        (frequency == SmsSchedule.FREQUENCY_CUSTOM &&
-                                unit == SmsSchedule.UNIT_HOURS)
-
-        if (isRecurring && isHourly) {
-            binding.textHourlyWarning.visibility = View.VISIBLE
-        } else {
-            binding.textHourlyWarning.visibility = View.GONE
-        }
     }
 
     private fun saveSchedule() {
@@ -799,20 +732,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
             binding.textSelectedGroupCount.visibility = View.GONE
         }
 
-        binding.textGroupSpacingNote.visibility =
-                if (sendToGroup && selected != null && selected.memberCount >= 2) View.VISIBLE else View.GONE
         if (!sendToGroup) return
-        binding.textGroupInfo.text = when {
-            !groupsLoaded -> ""
-            selected != null -> when (selected.memberCount) {
-                0 -> getString(R.string.group_info_empty)
-                1 -> getString(R.string.group_info_one)
-                else -> getString(R.string.group_info_members, selected.memberCount)
-            }
-            selectedGroupId != null -> getString(R.string.group_info_missing)
-            groups.isEmpty() -> getString(R.string.group_info_no_groups)
-            else -> getString(R.string.group_pick_none)
-        }
         if (selected != null && selected.id != lastPreviewGroupId) {
             lastPreviewGroupId = selected.id
             lifecycleScope.launch {
@@ -996,14 +916,13 @@ class AddEditScheduleActivity : AppCompatActivity() {
         }
         updateMergePreview()
         group.visibility = if (recipients.isEmpty()) View.GONE else View.VISIBLE
-        binding.textSelectedContact.visibility = if (recipients.isEmpty()) View.VISIBLE else View.GONE
-        binding.textMultiRecipientSpacingNote.visibility = if (recipients.size >= 2) View.VISIBLE else View.GONE
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putParcelableArrayList(STATE_RECIPIENTS, ArrayList(recipients))
         outState.putBoolean(STATE_SEND_TO_GROUP, sendToGroup)
+        outState.putBoolean(STATE_OPTIONS_EXPANDED, optionsExpanded)
         selectedGroupId?.let { outState.putLong(STATE_GROUP_ID, it) }
     }
 
@@ -1011,6 +930,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
         super.onRestoreInstanceState(savedInstanceState)
         val saved = BundleCompat.getParcelableArrayList(savedInstanceState, STATE_RECIPIENTS, Recipient::class.java)
         selectedGroupId = if (savedInstanceState.containsKey(STATE_GROUP_ID)) savedInstanceState.getLong(STATE_GROUP_ID) else null
+        optionsExpanded = savedInstanceState.getBoolean(STATE_OPTIONS_EXPANDED, false)
+        applyOptionsExpanded()
         if (savedInstanceState.getBoolean(STATE_SEND_TO_GROUP)) {
             wantGroupMode = true
             if (!groupsLoaded || groups.isNotEmpty()) binding.toggleSendTo.check(R.id.buttonSendGroup)
@@ -1046,6 +967,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
         private const val STATE_RECIPIENTS = "recipients"
         private const val STATE_SEND_TO_GROUP = "sendToGroup"
         private const val STATE_GROUP_ID = "groupId"
+        private const val STATE_OPTIONS_EXPANDED = "optionsExpanded"
     }
 
     override fun onSupportNavigateUp(): Boolean {
