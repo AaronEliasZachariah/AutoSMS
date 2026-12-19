@@ -3,7 +3,6 @@ package com.elias.autosms.worker
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.telephony.SmsManager
 import android.util.Log
 import androidx.core.content.edit
@@ -11,6 +10,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
 import com.elias.autosms.data.GroupResolution
 import com.elias.autosms.data.GroupResolver
+import com.elias.autosms.data.PhoneNumbers
 import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.data.SmsScheduleDatabase
@@ -107,16 +107,23 @@ object SmsSendRunner {
 
             // Always read recipients from the DB (not the alarm extras) so edits apply.
             // Group schedules resolve the group's members right now.
+            val countryIso = PhoneNumbers.deviceCountryIso(appContext)
             val recipients =
                     if (schedule.groupId != null) {
-                        resolveGroupRecipients(appContext, database, schedule)
+                        resolveGroupRecipients(appContext, database, schedule, countryIso)
                                 ?: run {
                                     clearProgress(appContext, scheduleId)
                                     outcome = SendRunOutcome.SKIPPED_GROUP_MISSING
                                     return ListenableWorker.Result.success()
                                 }
                     } else {
-                        schedule.recipients()
+                        val seen = HashSet<String>()
+                        schedule.recipients().mapNotNull { r ->
+                            val clean = PhoneNumbers.sanitize(r.number) ?: return@mapNotNull null
+                            val key = PhoneNumbers.dedupeKey(clean, countryIso)
+                            if (key.isEmpty() || !seen.add(key)) null
+                            else Recipient(r.name.trim().ifBlank { clean }, clean)
+                        }
                     }
             if (recipients.isEmpty()) {
                 Log.e(TAG, "Schedule $scheduleId has no recipients")
@@ -147,19 +154,63 @@ object SmsSendRunner {
                 return ListenableWorker.Result.success()
             }
 
+            val smsManager = SmsManagerProvider.resolve(appContext)
+            if (smsManager == null) {
+                Log.e(TAG, "SmsManager unavailable on this device for schedule $scheduleId")
+                clearProgress(appContext, scheduleId)
+                SmsFallbackNotifier.notifySendUnavailable(appContext, schedule)
+                outcome = SendRunOutcome.PERMANENT_FAILURE
+                return ListenableWorker.Result.failure()
+            }
+
+            val partCountsByRecipient =
+                    pending.associate { r ->
+                        val msg = schedule.messageFor(r.name)
+                        r.number to smsManager.divideMessage(msg).size.coerceAtLeast(1)
+                    }
+            val totalParts = partCountsByRecipient.values.sum()
+            if (!fromWorker && totalParts > BatchSmsSender.DEFAULT_MAX_PARTS_PER_WINDOW) {
+                Log.d(
+                        TAG,
+                        "Schedule $scheduleId has $totalParts SMS parts; handing off to SmsWorker for paced sending"
+                )
+                SmsWorker.enqueueImmediate(
+                        context = appContext,
+                        scheduleId = scheduleId,
+                        contactName = schedule.contactName,
+                        phoneNumber = schedule.phoneNumber,
+                        scheduledTime = scheduledTime,
+                        wasInexactAlarm = effectiveInexact,
+                        sendRunId = sendRunId,
+                        existingWorkPolicy = ExistingWorkPolicy.REPLACE,
+                        skipLatenessCheck = false
+                )
+                outcome = SendRunOutcome.RETRY_SCHEDULED
+                return ListenableWorker.Result.success()
+            }
+
             // Per-attempt nonce ensures a delayed SENT callback or PendingIntent from an earlier
             // attempt or pre-process-death run cannot collide with this run's shifted indices.
             val runNonce = "${attemptIndex}_${UUID.randomUUID().toString().take(8)}"
 
-            // Send one individual SMS per recipient (never a group MMS). Hand all recipients to
-            // SmsManager back-to-back, then await all SENT callbacks together under one timeout.
+            // Send one individual SMS per recipient (never a group MMS), paced under Android's
+            // per-app SMS rate limit, then await all SENT callbacks together under one timeout.
             val showProgress = recipients.size >= 2
+            val estimatedMinutes =
+                    BatchSmsSender.estimateDurationMinutes(totalParts, pending.size)
+            val progressTimeoutMs =
+                    maxOf(
+                            120_000L,
+                            BatchSmsSender.estimateDurationMs(totalParts, pending.size) + 90_000L
+                    )
             if (showProgress) {
                 SmsFallbackNotifier.notifySendProgress(
                         appContext,
                         scheduleId,
                         alreadySent.size,
-                        recipients.size
+                        recipients.size,
+                        estimatedMinutes = estimatedMinutes,
+                        timeoutMs = progressTimeoutMs
                 )
             }
             val batchResult =
@@ -172,6 +223,7 @@ object SmsSendRunner {
                             sendToRadio = { recipientIndex, recipient, message, onPartResult ->
                                 dispatchToRadio(
                                         appContext,
+                                        smsManager,
                                         sendRunId,
                                         runNonce,
                                         recipientIndex,
@@ -193,17 +245,24 @@ object SmsSendRunner {
                                             appContext,
                                             scheduleId,
                                             alreadySent.size + handedOffNow,
-                                            recipients.size
+                                            recipients.size,
+                                            estimatedMinutes = estimatedMinutes,
+                                            timeoutMs = progressTimeoutMs
                                     )
                                 }
                             },
-                            onLog = { msg -> Log.d(TAG, "Schedule $scheduleId: $msg") }
+                            onLog = { msg -> Log.d(TAG, "Schedule $scheduleId: $msg") },
+                            estimateParts = { r, _ -> partCountsByRecipient[r.number] ?: 1 }
                     )
 
             val failed = batchResult.failed
             val unsent = batchResult.unsent
+            val unconfirmed = batchResult.timedOut
 
-            val everSent = recipients.filter { it.number in alreadySent || it in batchResult.sent }
+            val confirmedSent =
+                    recipients.filter {
+                        (it.number in alreadySent && it !in unconfirmed) || it in batchResult.sent
+                    }
 
             val retryDecision =
                     SmsDeliveryPolicy.planRetry(
@@ -255,22 +314,26 @@ object SmsSendRunner {
             clearProgress(appContext, scheduleId)
             Log.d(
                     TAG,
-                    "Schedule $scheduleId finished: sent=${everSent.size}/${recipients.size}, " +
-                            "failed=${failed.size}, unsent=${unsent.size}, timedOut=${batchResult.timedOut.size}"
+                    "Schedule $scheduleId finished: sent=${confirmedSent.size}/${recipients.size}, " +
+                            "failed=${failed.size}, unsent=${unsent.size}, unconfirmed=${unconfirmed.size}"
             )
+
+            if (confirmedSent.isNotEmpty() || unconfirmed.isNotEmpty()) {
+                val effectiveLastSent =
+                        SmsDeliveryPolicy.computeEffectiveLastSentAt(
+                                scheduledTimeMillis = scheduledTime,
+                                actualSendMillis = System.currentTimeMillis()
+                        )
+                smsScheduleManager.recordLastSentTime(scheduleId, effectiveLastSent)
+            }
+            if (confirmedSent.isNotEmpty()) {
+                AppPrefs.recordSuccessfulSend(appContext)
+            }
 
             outcome =
                     when {
-                        everSent.isNotEmpty() -> {
-                            AppPrefs.recordSuccessfulSend(appContext)
-                            val effectiveLastSent =
-                                    SmsDeliveryPolicy.computeEffectiveLastSentAt(
-                                            scheduledTimeMillis = scheduledTime,
-                                            actualSendMillis = System.currentTimeMillis()
-                                    )
-                            smsScheduleManager.recordLastSentTime(scheduleId, effectiveLastSent)
-                            SendRunOutcome.SENT
-                        }
+                        confirmedSent.isNotEmpty() -> SendRunOutcome.SENT
+                        unconfirmed.isNotEmpty() -> SendRunOutcome.UNCONFIRMED
                         fallbackPosted -> SendRunOutcome.FALLBACK_NOTIFIED
                         else -> SendRunOutcome.PERMANENT_FAILURE
                     }
@@ -280,16 +343,24 @@ object SmsSendRunner {
                             scheduleId = schedule.id,
                             notifyOnSend = schedule.notifyOnSend,
                             showProgress = showProgress,
-                            sentCount = everSent.size,
-                            failedCount = failed.size
+                            sentCount = confirmedSent.size,
+                            failedCount = failed.size,
+                            unconfirmedCount = unconfirmed.size
                     )
             if (noticePlan.cancelProgress) {
                 SmsFallbackNotifier.cancelSendProgress(appContext, schedule.id)
             }
             if (noticePlan.noticeKind != FinalNoticeKind.NONE) {
-                SmsFallbackNotifier.notifySent(appContext, schedule, everSent, failed)
+                SmsFallbackNotifier.notifySent(
+                        appContext,
+                        schedule,
+                        confirmedSent,
+                        failed,
+                        unconfirmed = unconfirmed,
+                        failureCodes = batchResult.failureCodes
+                )
             }
-            if (everSent.isEmpty() && unsent.isEmpty()) {
+            if (confirmedSent.isEmpty() && unconfirmed.isEmpty() && unsent.isEmpty()) {
                 ListenableWorker.Result.failure()
             } else {
                 ListenableWorker.Result.success()
@@ -371,10 +442,19 @@ object SmsSendRunner {
     private suspend fun resolveGroupRecipients(
             context: Context,
             database: SmsScheduleDatabase,
-            schedule: SmsSchedule
+            schedule: SmsSchedule,
+            countryIso: String?
     ): List<Recipient>? {
         val dao = database.groupDao()
-        return when (val res = GroupResolver.resolve(schedule.groupId!!, dao::getGroup, dao::getMembers)) {
+        return when (
+                val res =
+                        GroupResolver.resolve(
+                                schedule.groupId!!,
+                                dao::getGroup,
+                                dao::getMembers,
+                                countryIso = countryIso
+                        )
+        ) {
             is GroupResolution.Ready -> res.recipients
             is GroupResolution.Empty -> {
                 Log.w(TAG, "Group for schedule ${schedule.id} is empty, skipping")
@@ -451,6 +531,7 @@ object SmsSendRunner {
      */
     private fun dispatchToRadio(
             context: Context,
+            smsManager: SmsManager,
             sendRunId: String,
             runNonce: String,
             recipientIndex: Int,
@@ -458,12 +539,8 @@ object SmsSendRunner {
             message: String,
             onPartResult: (partIndex: Int, resultCode: Int) -> Unit
     ): Int {
-        val smsManager =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    context.getSystemService(SmsManager::class.java)
-                } else {
-                    @Suppress("DEPRECATION") SmsManager.getDefault()
-                }
+        val destination = PhoneNumbers.sanitize(r.number)
+                ?: throw IllegalArgumentException("Invalid phone number")
         val parts = smsManager.divideMessage(message)
         val partCount = parts.size.coerceAtLeast(1)
 
@@ -486,9 +563,9 @@ object SmsSendRunner {
             )
         }
         if (parts.size <= 1) {
-            smsManager.sendTextMessage(r.number, null, message, sentIntents[0], null)
+            smsManager.sendTextMessage(destination, null, message, sentIntents[0], null)
         } else {
-            smsManager.sendMultipartTextMessage(r.number, null, parts, sentIntents, null)
+            smsManager.sendMultipartTextMessage(destination, null, parts, sentIntents, null)
         }
         return partCount
     }

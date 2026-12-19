@@ -38,6 +38,7 @@ import com.elias.autosms.R
 import com.elias.autosms.data.GroupColours
 import com.elias.autosms.data.GroupWithCount
 import com.elias.autosms.data.MergeTags
+import com.elias.autosms.data.PhoneNumbers
 import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.data.SmsScheduleDatabase
@@ -69,6 +70,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
     // contact name and number. null if not selected
     // Everyone this schedule sends to; each gets an individual SMS.
     private val recipients = mutableListOf<Recipient>()
+    private val deviceCountryIso by lazy { PhoneNumbers.deviceCountryIso(this) }
 
     // "Send to" mode: a saved group (resolved at send time) instead of the people above.
     private var sendToGroup = false
@@ -418,10 +420,19 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
                     if (nameIndex != -1 && numberIndex != -1) {
                         val contactName = cursor.getString(nameIndex)
-                        val phoneNumber = cursor.getString(numberIndex)
+                        val rawNumber = cursor.getString(numberIndex)
+                        val cleanNumber = rawNumber?.let { PhoneNumbers.sanitize(it) }
 
-                        if (!phoneNumber.isNullOrBlank()) {
-                            addRecipient(Recipient(contactName ?: phoneNumber, phoneNumber))
+                        if (cleanNumber != null) {
+                            val displayName = contactName?.trim().orEmpty().ifBlank { cleanNumber }
+                            addRecipient(Recipient(displayName, cleanNumber))
+                        } else {
+                            Toast.makeText(
+                                            this,
+                                            getString(R.string.please_enter_valid_phone_number),
+                                            Toast.LENGTH_SHORT
+                                    )
+                                    .show()
                         }
                     } else {
                         Toast.makeText(
@@ -431,6 +442,13 @@ class AddEditScheduleActivity : AppCompatActivity() {
                                 )
                                 .show()
                     }
+                } else {
+                    Toast.makeText(
+                                    this,
+                                    getString(R.string.error_contact_details),
+                                    Toast.LENGTH_SHORT
+                            )
+                            .show()
                 }
             }
         } catch (e: Exception) {
@@ -567,8 +585,10 @@ class AddEditScheduleActivity : AppCompatActivity() {
             groupId = group.id
             recipientCount = group.memberCount
         } else {
-            // Pick up anything typed but not yet added with the + button.
-            if (!addTypedNumbers(showErrors = true)) return
+            // Pick up anything typed in Phone mode but not yet added with the + button.
+            if (binding.toggleGroupContactType.checkedButtonId == R.id.buttonPhoneMode &&
+                    !addTypedNumbers(showErrors = true)
+            ) return
             if (recipients.isEmpty()) {
                 Toast.makeText(this, getString(R.string.please_select_contact), Toast.LENGTH_SHORT).show()
                 return
@@ -860,34 +880,44 @@ class AddEditScheduleActivity : AppCompatActivity() {
     // ---- recipients ----
 
     private fun addRecipient(r: Recipient): Boolean {
-        val digits = r.number.filter { it.isDigit() }
-        if (recipients.any { it.number.filter { c -> c.isDigit() } == digits }) {
+        val cleanNumber = PhoneNumbers.sanitize(r.number)
+        if (cleanNumber == null) {
+            Toast.makeText(this, getString(R.string.please_enter_valid_phone_number), Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val key = PhoneNumbers.dedupeKey(cleanNumber, deviceCountryIso)
+        if (recipients.any { PhoneNumbers.dedupeKey(it.number, deviceCountryIso) == key }) {
             Toast.makeText(this, getString(R.string.recipient_already_added), Toast.LENGTH_SHORT).show()
             return false
         }
-        recipients += r
+        val displayName = r.name.trim().ifBlank { cleanNumber }
+        recipients += Recipient(displayName, cleanNumber)
         renderRecipients()
         return true
     }
 
     /**
-     * Adds every number typed in the phone field (comma / semicolon / newline separated).
+     * Adds every number typed in the phone field (comma / newline separated; ';' DTMF
+     * extensions are stripped by [PhoneNumbers.sanitize] rather than split into extra recipients).
      * @return false if something typed was invalid (field is left as-is for correction).
      */
     private fun addTypedNumbers(showErrors: Boolean): Boolean {
         val raw = binding.editTextPhoneNumber.text?.toString().orEmpty()
-        val numbers = raw.split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }
-        if (numbers.isEmpty()) return true
-        val invalid = numbers.firstOrNull { !isValidPhoneNumber(it) }
-        if (invalid != null) {
+        val entries = raw.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        if (entries.isEmpty()) return true
+        val sanitized = entries.map { it to PhoneNumbers.sanitize(it) }
+        if (sanitized.any { it.second == null }) {
             if (showErrors) {
                 Toast.makeText(this, getString(R.string.please_enter_valid_phone_number), Toast.LENGTH_SHORT).show()
             }
             return false
         }
-        numbers.forEach { n ->
-            val digits = n.filter { it.isDigit() }
-            if (recipients.none { it.number.filter { c -> c.isDigit() } == digits }) recipients += Recipient(n, n)
+        sanitized.forEach { (_, clean) ->
+            val number = clean!!
+            val key = PhoneNumbers.dedupeKey(number, deviceCountryIso)
+            if (recipients.none { PhoneNumbers.dedupeKey(it.number, deviceCountryIso) == key }) {
+                recipients += Recipient(number, number)
+            }
         }
         binding.editTextPhoneNumber.setText("")
         renderRecipients()
@@ -958,12 +988,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
         }
     }
 
-    private fun isValidPhoneNumber(phoneNumber: String): Boolean {
-        val digitsOnly = phoneNumber.replace(Regex("[^0-9]"), "")
-
-        // ensure at least 3 digits
-        return digitsOnly.length >= 3
-    }
+    private fun isValidPhoneNumber(phoneNumber: String): Boolean =
+            PhoneNumbers.isValid(phoneNumber)
 
     companion object {
         private const val STATE_RECIPIENTS = "recipients"

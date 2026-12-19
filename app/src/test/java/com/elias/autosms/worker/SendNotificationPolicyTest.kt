@@ -1,5 +1,6 @@
 package com.elias.autosms.worker
 
+import com.elias.autosms.data.Recipient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -78,6 +79,7 @@ class SendNotificationPolicyTest {
         )
         assertTrue(plan.cancelProgress)
         assertEquals(FinalNoticeKind.SENT_WITH_FAILURES, plan.noticeKind)
+        assertEquals(SendNotificationPolicy.FAILURE_CHANNEL_ID, plan.sentChannelId)
     }
 
     @Test
@@ -91,6 +93,7 @@ class SendNotificationPolicyTest {
         )
         assertFalse(single.cancelProgress)
         assertEquals(FinalNoticeKind.ALL_FAILED, single.noticeKind)
+        assertEquals(SendNotificationPolicy.FAILURE_CHANNEL_ID, single.sentChannelId)
 
         val multi = SendNotificationPolicy.planPostSend(
                 scheduleId = 13L,
@@ -101,6 +104,114 @@ class SendNotificationPolicyTest {
         )
         assertTrue(multi.cancelProgress)
         assertEquals(FinalNoticeKind.ALL_FAILED, multi.noticeKind)
+        assertEquals(SendNotificationPolicy.FAILURE_CHANNEL_ID, multi.sentChannelId)
+    }
+
+    @Test
+    fun unconfirmedAlwaysNotifiesOnFailureChannelEvenWhenNotifyOnSendIsOff() {
+        val onlyUnconfirmed = SendNotificationPolicy.planPostSend(
+                scheduleId = 15L,
+                notifyOnSend = false,
+                showProgress = true,
+                sentCount = 0,
+                failedCount = 0,
+                unconfirmedCount = 2
+        )
+        assertTrue(onlyUnconfirmed.cancelProgress)
+        assertEquals(FinalNoticeKind.UNCONFIRMED_ONLY, onlyUnconfirmed.noticeKind)
+        assertEquals(SendNotificationPolicy.FAILURE_CHANNEL_ID, onlyUnconfirmed.sentChannelId)
+
+        val mixed = SendNotificationPolicy.planPostSend(
+                scheduleId = 16L,
+                notifyOnSend = false,
+                showProgress = true,
+                sentCount = 3,
+                failedCount = 0,
+                unconfirmedCount = 1
+        )
+        assertTrue(mixed.cancelProgress)
+        assertEquals(FinalNoticeKind.SENT_WITH_UNCONFIRMED, mixed.noticeKind)
+        assertEquals(SendNotificationPolicy.FAILURE_CHANNEL_ID, mixed.sentChannelId)
+    }
+
+    @Test
+    fun classifyFailureReasonCoversAllSmsManagerCodes() {
+        assertEquals(
+                SmsFailureReason.NO_SERVICE,
+                SendNotificationPolicy.classifyFailureReason(
+                        mapOf("1" to setOf(SmsDeliveryPolicy.RESULT_ERROR_NO_SERVICE))
+                )
+        )
+        assertEquals(
+                SmsFailureReason.RADIO_OFF,
+                SendNotificationPolicy.classifyFailureReason(
+                        mapOf("1" to setOf(SmsDeliveryPolicy.RESULT_ERROR_RADIO_OFF))
+                )
+        )
+        assertEquals(
+                SmsFailureReason.LIMIT_EXCEEDED,
+                SendNotificationPolicy.classifyFailureReason(
+                        mapOf("1" to setOf(SmsDeliveryPolicy.RESULT_ERROR_LIMIT_EXCEEDED))
+                )
+        )
+        assertEquals(
+                SmsFailureReason.SHORT_CODE_BLOCKED,
+                SendNotificationPolicy.classifyFailureReason(
+                        mapOf("1" to setOf(SmsDeliveryPolicy.RESULT_ERROR_SHORT_CODE_NOT_ALLOWED))
+                )
+        )
+        assertEquals(
+                SmsFailureReason.SHORT_CODE_BLOCKED,
+                SendNotificationPolicy.classifyFailureReason(
+                        mapOf("1" to setOf(SmsDeliveryPolicy.RESULT_ERROR_SHORT_CODE_NEVER_ALLOWED))
+                )
+        )
+        assertEquals(
+                SmsFailureReason.FDN_BLOCKED,
+                SendNotificationPolicy.classifyFailureReason(
+                        mapOf("1" to setOf(SmsDeliveryPolicy.RESULT_ERROR_FDN_CHECK_FAILURE))
+                )
+        )
+        assertEquals(
+                SmsFailureReason.GENERIC,
+                SendNotificationPolicy.classifyFailureReason(
+                        mapOf("1" to setOf(SmsDeliveryPolicy.RESULT_ERROR_GENERIC_FAILURE))
+                )
+        )
+    }
+
+    @Test
+    fun buildSmsToUriStringPreservesPlusAndStripsBidiSpacesAndDtmf() {
+        assertEquals(
+                "smsto:+61412345678",
+                SendNotificationPolicy.buildSmsToUriString("\u202A+61\u00A0412 345 678;123\u202C")
+        )
+        assertEquals(
+                "smsto:0412345678",
+                SendNotificationPolicy.buildSmsToUriString("0412-345-678")
+        )
+    }
+
+    @Test
+    fun planDueNotificationsCapsAtTwentyAndGroupsMultiRecipient() {
+        val one = listOf(Recipient("A", "1"))
+        val p1 = SendNotificationPolicy.planDueNotifications(one) as DueNotificationPlan.Individual
+        assertEquals(1, p1.recipients.size)
+        assertFalse(p1.useNotificationGroup)
+
+        val twenty = (1..20).map { Recipient("P$it", "04000000${it.toString().padStart(2, '0')}") }
+        val p20 = SendNotificationPolicy.planDueNotifications(twenty) as DueNotificationPlan.Individual
+        assertEquals(20, p20.recipients.size)
+        assertTrue(p20.useNotificationGroup)
+
+        val twentyOne = twenty + Recipient("P21", "0400000021")
+        val p21 = SendNotificationPolicy.planDueNotifications(twentyOne) as DueNotificationPlan.SummaryOnly
+        assertEquals(21, p21.totalCount)
+        assertEquals("P1, P2, P3 +18", p21.namesSummary)
+
+        val thirtyFive = (1..35).map { Recipient("P$it", "04000000${it.toString().padStart(2, '0')}") }
+        val p35 = SendNotificationPolicy.planDueNotifications(thirtyFive) as DueNotificationPlan.SummaryOnly
+        assertEquals(35, p35.totalCount)
     }
 
     @Test
@@ -125,6 +236,14 @@ class SendNotificationPolicyTest {
         assertNotEquals(
                 SendNotificationPolicy.PROGRESS_CHANNEL_ID,
                 SendNotificationPolicy.SENT_CHANNEL_ID
+        )
+        assertNotEquals(
+                SendNotificationPolicy.FAILURE_CHANNEL_ID,
+                SendNotificationPolicy.SENT_CHANNEL_ID
+        )
+        assertNotEquals(
+                SendNotificationPolicy.FAILURE_CHANNEL_ID,
+                SendNotificationPolicy.PROGRESS_CHANNEL_ID
         )
         assertNotEquals(
                 SendNotificationPolicy.SENT_NOTIFICATION_ID,

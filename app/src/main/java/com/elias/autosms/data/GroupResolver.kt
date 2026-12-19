@@ -17,14 +17,16 @@ object GroupResolver {
     suspend fun resolve(
             groupId: Long,
             findGroup: suspend (Long) -> ContactGroup?,
-            findMembers: suspend (Long) -> List<GroupMember>
+            findMembers: suspend (Long) -> List<GroupMember>,
+            countryIso: String? = null
     ): GroupResolution {
         val group = findGroup(groupId) ?: return GroupResolution.Deleted
         val seen = HashSet<String>()
         val recipients = findMembers(groupId).mapNotNull { m ->
-            val number = m.number.trim()
-            val key = number.filter { it.isDigit() }.ifEmpty { number }
-            if (number.isEmpty() || !seen.add(key)) null else Recipient(m.displayName, number)
+            val sanitized = PhoneNumbers.sanitize(m.number) ?: return@mapNotNull null
+            val key = PhoneNumbers.dedupeKey(sanitized, countryIso)
+            if (key.isEmpty() || !seen.add(key)) null
+            else Recipient(m.name.trim().ifBlank { sanitized }, sanitized)
         }
         return if (recipients.isEmpty()) GroupResolution.Empty(group.name)
         else GroupResolution.Ready(group.name, recipients)

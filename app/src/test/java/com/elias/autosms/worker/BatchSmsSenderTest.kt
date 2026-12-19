@@ -79,7 +79,7 @@ class BatchSmsSenderTest {
 
         // Must be ~1x timeout (plus small spacing), NOT 3x timeout.
         assertTrue("Expected elapsed < 400ms but was ${elapsed}ms", elapsed < 400L)
-        assertEquals(listOf(r0, r1, r2), result.sent)
+        assertTrue(result.sent.isEmpty())
         assertEquals(listOf(r0, r1, r2), result.timedOut)
         assertTrue(result.failed.isEmpty())
         assertEquals(mapOf(r0.number to true, r1.number to true, r2.number to true), progress)
@@ -354,13 +354,112 @@ class BatchSmsSenderTest {
                 overallTimeoutMs = 100L
         )
 
-        assertEquals(listOf(r0, r3), result.sent)
+        assertEquals(listOf(r0), result.sent)
         assertEquals(listOf(r1, r2), result.failed)
         assertEquals(listOf(r3), result.timedOut)
         assertEquals(
                 mapOf(
                         r1.number to setOf(SmsDeliveryPolicy.RESULT_ERROR_NO_SERVICE),
                         r2.number to setOf(SmsDeliveryPolicy.RESULT_ERROR_RADIO_OFF)
+                ),
+                result.failureCodes
+        )
+    }
+
+    @Test
+    fun pacesSinglePartAndMultipartBatchesUnderRollingPartLimit() = runBlocking {
+        // 30 single-part recipients -> sleeps once for ~65s window after #25.
+        var fakeNow = 1_000_000L
+        val sleeps = mutableListOf<Long>()
+        val dispatchTimes = mutableListOf<Long>()
+        val thirty = (1..30).map { Recipient("P$it", "04000000${it.toString().padStart(2, '0')}") }
+
+        val singleResult = BatchSmsSender.sendBatch(
+                pending = thirty,
+                messageFor = { "Hi" },
+                markSent = { _, _ -> },
+                sendToRadio = { _, _, _, cb ->
+                    dispatchTimes += fakeNow
+                    cb(0, BatchSmsSender.RESULT_OK)
+                    1
+                },
+                dispatchDelayMs = 350L,
+                overallTimeoutMs = 500L,
+                estimateParts = { _, _ -> 1 },
+                maxPartsPerWindow = 25,
+                rateLimitWindowMs = 65_000L,
+                clockMs = { fakeNow },
+                sleepMs = { ms ->
+                    sleeps += ms
+                    fakeNow += ms
+                }
+        )
+        assertEquals(30, singleResult.sent.size)
+        // Window gap should be strictly >= 65s for the 26th recipient relative to the 1st.
+        assertTrue(dispatchTimes[25] - dispatchTimes[0] >= 65_000L)
+
+        // 10 recipients x 3-part emoji/multipart = 30 parts -> paces after 8 recipients (24 parts).
+        fakeNow = 2_000_000L
+        val multiDispatchTimes = mutableListOf<Long>()
+        val ten = (1..10).map { Recipient("M$it", "04110000${it.toString().padStart(2, '0')}") }
+
+        val multiResult = BatchSmsSender.sendBatch(
+                pending = ten,
+                messageFor = { "Long unicode message" },
+                markSent = { _, _ -> },
+                sendToRadio = { _, _, _, cb ->
+                    multiDispatchTimes += fakeNow
+                    cb(0, BatchSmsSender.RESULT_OK)
+                    cb(1, BatchSmsSender.RESULT_OK)
+                    cb(2, BatchSmsSender.RESULT_OK)
+                    3
+                },
+                dispatchDelayMs = 350L,
+                overallTimeoutMs = 500L,
+                estimateParts = { _, _ -> 3 },
+                maxPartsPerWindow = 25,
+                rateLimitWindowMs = 65_000L,
+                clockMs = { fakeNow },
+                sleepMs = { ms -> fakeNow += ms }
+        )
+        assertEquals(10, multiResult.sent.size)
+        // 8 recipients = 24 parts; 9th would be 27 > 25 so it must wait until window clears.
+        assertTrue(multiDispatchTimes[8] - multiDispatchTimes[0] >= 65_000L)
+    }
+
+    @Test
+    fun estimateDurationMinutesHandlesSingleAndMultiWindowBatches() {
+        assertEquals(0, BatchSmsSender.estimateDurationMinutes(totalParts = 25, recipientCount = 25))
+        assertEquals(1, BatchSmsSender.estimateDurationMinutes(totalParts = 30, recipientCount = 30))
+        assertEquals(2, BatchSmsSender.estimateDurationMinutes(totalParts = 55, recipientCount = 55))
+    }
+
+    @Test
+    fun limitExceededAbortsRemainingDispatchImmediately() = runBlocking {
+        val dispatched = mutableListOf<Int>()
+        val batch = listOf(r0, r1, r2)
+        val result = BatchSmsSender.sendBatch(
+                pending = batch,
+                messageFor = { "Hi" },
+                markSent = { _, _ -> },
+                sendToRadio = { idx, _, _, cb ->
+                    dispatched += idx
+                    if (idx == 0) cb(0, BatchSmsSender.RESULT_ERROR_LIMIT_EXCEEDED)
+                    else cb(0, BatchSmsSender.RESULT_OK)
+                    1
+                },
+                dispatchDelayMs = 0L,
+                overallTimeoutMs = 500L
+        )
+
+        assertEquals(listOf(0), dispatched)
+        assertTrue(result.sent.isEmpty())
+        assertEquals(listOf(r0, r1, r2), result.failed)
+        assertEquals(
+                mapOf(
+                        r0.number to setOf(BatchSmsSender.RESULT_ERROR_LIMIT_EXCEEDED),
+                        r1.number to setOf(BatchSmsSender.RESULT_ERROR_LIMIT_EXCEEDED),
+                        r2.number to setOf(BatchSmsSender.RESULT_ERROR_LIMIT_EXCEEDED)
                 ),
                 result.failureCodes
         )

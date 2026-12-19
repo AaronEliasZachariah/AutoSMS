@@ -116,12 +116,28 @@
     <string name="fallback_notification_title">Message to %1$s is ready</string>
     <string name="fallback_notification_action">Open to send</string>
 
-    <!-- Optional "sent" confirmation -->
+    <!-- Optional "sent" confirmation and send-failure alerts -->
     <string name="sent_channel_name">Sent confirmations</string>
-    <string name="sent_channel_description">Notice after a scheduled message is sent automatically (optional), or if it couldn\'t be sent.</string>
+    <string name="sent_channel_description">Notice after a scheduled message is sent automatically (optional).</string>
+    <string name="failure_channel_name">Send alerts</string>
+    <string name="failure_channel_description">Alerts when a scheduled message couldn\'t be sent or wasn\'t confirmed.</string>
     <string name="sent_notification_title">Sent to %1$s</string>
     <string name="send_failed_notification_title">Couldn\'t send to %1$s</string>
     <string name="sent_notification_failed">Couldn\'t send to %1$s. Check your signal and the number.</string>
+    <string name="sent_notification_failed_no_service">Couldn\'t send to %1$s — no mobile service.</string>
+    <string name="sent_notification_failed_radio_off">Couldn\'t send to %1$s — airplane mode or radio is off.</string>
+    <string name="sent_notification_failed_limit">Couldn\'t send to %1$s — Android SMS rate limit reached.</string>
+    <string name="sent_notification_failed_short_code">Couldn\'t send to %1$s — carrier or device blocked this short code.</string>
+    <string name="sent_notification_failed_fdn">Couldn\'t send to %1$s — blocked by Fixed Dialing Numbers on your SIM.</string>
+    <string name="send_unconfirmed_notification_title">Unconfirmed: %1$s</string>
+    <string name="send_unconfirmed_notification_text">No delivery confirmation from the radio. Your phone may have shown an SMS prompt or hit a carrier limit.</string>
+    <string name="sent_with_unconfirmed_notification_title">Sent to %1$s (some unconfirmed)</string>
+    <string name="sent_with_unconfirmed_notification_text">Unconfirmed: %1$s. Your phone may have shown an SMS prompt or hit a carrier limit.</string>
+    <string name="send_unavailable_title">Can\'t send SMS on this device</string>
+    <string name="send_unavailable_text">No SMS service is available (for example, a Wi-Fi-only tablet or no active SIM).</string>
+    <string name="fallback_group_summary_title">%1$d messages ready to send</string>
+    <string name="fallback_summary_only_title">Message to %1$d people is ready</string>
+    <string name="fallback_summary_only_text">Recipients: %1$s. Turn on texting in AutoSMS to send to large groups automatically.</string>
     <string name="notify_on_send">Notify me when sent</string>
     <string name="notify_on_send_subtitle">Shows a notification each time this message is sent automatically.</string>
 
@@ -129,6 +145,7 @@
     <string name="send_progress_channel_name">Sending progress</string>
     <string name="send_progress_channel_description">Shows quiet progress while sending a scheduled message to multiple people.</string>
     <string name="send_progress_title">Sending to %1$d people…</string>
+    <string name="send_progress_title_eta">Sending to %1$d people, this takes about %2$d min</string>
     <string name="send_progress_text">%1$d of %2$d sent</string>
     <string name="send_progress_done_all">Sent to all %1$d</string>
     <string name="send_progress_done_partial">Sent to %1$d of %2$d, %3$d failed</string>
@@ -292,6 +309,7 @@
     <string name="perm_guide_test_sms_radio_off">Couldn\'t send: airplane mode or radio is off.</string>
     <string name="perm_guide_test_sms_limit">Couldn\'t send: SMS rate limit reached.</string>
     <string name="perm_guide_test_sms_failed">Couldn\'t send test text. Check the number and SMS settings.</string>
+    <string name="perm_guide_test_sms_unavailable">SMS isn\'t available on this device (no active SIM or Wi-Fi-only tablet).</string>
     <string name="perm_guide_test_sms_timeout">No confirmation yet. Check if your phone showed an SMS confirmation prompt (e.g. Xiaomi/Oppo/realme).</string>
     <string name="perm_guide_test_sms_invalid_number">Enter a valid phone number.</string>
 

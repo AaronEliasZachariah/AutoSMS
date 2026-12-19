@@ -99,7 +99,9 @@ data class SmsSchedule(
             val names = list.joinToString(RECIPIENT_SEPARATOR) {
                 it.name.replace(RECIPIENT_SEPARATOR, ",").trim()
             }
-            val numbers = list.joinToString(RECIPIENT_SEPARATOR) { it.number.trim() }
+            val numbers = list.joinToString(RECIPIENT_SEPARATOR) {
+                PhoneNumbers.sanitizeForStorage(it.number)
+            }
             return names to numbers
         }
     }

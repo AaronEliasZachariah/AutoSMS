@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
-import android.telephony.SmsManager
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -20,6 +19,7 @@ import androidx.core.os.bundleOf
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.lifecycleScope
 import com.elias.autosms.R
+import com.elias.autosms.data.PhoneNumbers
 import com.elias.autosms.databinding.ItemPermissionStepBinding
 import com.elias.autosms.databinding.SheetSmsPermissionGuideBinding
 import com.elias.autosms.receiver.SmsSentCallbackRegistry
@@ -34,6 +34,7 @@ import com.elias.autosms.utils.SettingsIntents
 import com.elias.autosms.utils.SmsPermission
 import com.elias.autosms.utils.TestSmsOutcome
 import com.elias.autosms.utils.TestSmsResultMapper
+import com.elias.autosms.worker.SmsManagerProvider
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -416,8 +417,8 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
     private fun sendTestSms() {
         val b = _binding ?: return
         val ctx = context ?: return
-        val number = b.editTestSmsNumber.text?.toString().orEmpty().trim()
-        if (!TestSmsResultMapper.isValidTestNumber(number)) {
+        val number = PhoneNumbers.sanitize(b.editTestSmsNumber.text?.toString().orEmpty())
+        if (number == null) {
             b.inputLayoutTestSmsNumber.error = getString(R.string.perm_guide_test_sms_invalid_number)
             return
         }
@@ -457,16 +458,16 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         b.textTestSmsStatus.visibility = View.VISIBLE
         b.textTestSmsStatus.setText(R.string.perm_guide_test_sms_sending)
 
+        val smsManager = SmsManagerProvider.resolve(appCtx)
+        if (smsManager == null) {
+            SmsSentCallbackRegistry.unregister(token)
+            activeTestSmsToken = null
+            b.buttonSendTestSmsNow.isEnabled = true
+            b.textTestSmsStatus.setText(R.string.perm_guide_test_sms_unavailable)
+            return
+        }
+
         try {
-            val smsManager =
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        appCtx.getSystemService(SmsManager::class.java)
-                    } else {
-                        @Suppress("DEPRECATION") SmsManager.getDefault()
-                    }
-            if (smsManager == null) {
-                throw IllegalStateException("SmsManager unavailable")
-            }
             smsManager.sendTextMessage(
                     number,
                     null,

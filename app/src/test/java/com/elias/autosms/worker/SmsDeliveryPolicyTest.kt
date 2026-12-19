@@ -226,10 +226,45 @@ class SmsDeliveryPolicyTest {
         }
         assertFalse(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.RETRY_SCHEDULED))
         assertTrue(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.SENT))
+        assertTrue(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.UNCONFIRMED))
         assertTrue(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.FALLBACK_NOTIFIED))
         assertTrue(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.SKIPPED_LATE))
         assertTrue(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.SKIPPED_GROUP_MISSING))
         assertTrue(SmsDeliveryPolicy.shouldDisableOneOffAfterRun(isRecurring = false, outcome = SendRunOutcome.PERMANENT_FAILURE))
+    }
+
+    @Test
+    fun planRetryHandlesRateLimitCooldownAndPermanentErrors() {
+        val anchor = 1_000_000_000L
+        val limitExceeded = mapOf("0400000001" to setOf(SmsDeliveryPolicy.RESULT_ERROR_LIMIT_EXCEEDED))
+
+        val first =
+                SmsDeliveryPolicy.planRetry(1, 0, limitExceeded, 0, anchor, anchor, true, 120, false)
+                        as RetryDecision.RetryAfter
+        assertTrue(first.isTransient)
+        assertEquals(65_000L, first.delayMs)
+
+        // Stops when remaining window is shorter than minimum 60s rate-limit cooldown.
+        assertEquals(
+                RetryDecision.GiveUp,
+                SmsDeliveryPolicy.planRetry(
+                        1, 0, limitExceeded, 1, anchor, anchor + 120 * 60_000L - 30_000L, true, 120, false
+                )
+        )
+
+        // Permanent errors give up immediately on attempt 0.
+        for (code in listOf(
+                SmsDeliveryPolicy.RESULT_ERROR_FDN_CHECK_FAILURE,
+                SmsDeliveryPolicy.RESULT_ERROR_SHORT_CODE_NOT_ALLOWED,
+                SmsDeliveryPolicy.RESULT_ERROR_SHORT_CODE_NEVER_ALLOWED
+        )) {
+            assertEquals(
+                    RetryDecision.GiveUp,
+                    SmsDeliveryPolicy.planRetry(
+                            1, 0, mapOf("12345" to setOf(code)), 0, anchor, anchor, true, 120, false
+                    )
+            )
+        }
     }
 
     @Test

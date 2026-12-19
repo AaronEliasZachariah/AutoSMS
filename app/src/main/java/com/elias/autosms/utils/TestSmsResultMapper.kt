@@ -1,5 +1,7 @@
 package com.elias.autosms.utils
 
+import com.elias.autosms.data.PhoneNumbers
+
 /**
  * Pure Kotlin mapper for "Send a test text" results (no Android framework dependencies).
  */
@@ -32,5 +34,5 @@ object TestSmsResultMapper {
             }
 
     fun isValidTestNumber(raw: String): Boolean =
-            raw.count { it.isDigit() } >= 3
+            PhoneNumbers.isValid(raw)
 }

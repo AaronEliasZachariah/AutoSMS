@@ -26,6 +26,7 @@ import com.elias.autosms.data.ContactGroup
 import com.elias.autosms.data.GroupColours
 import com.elias.autosms.data.GroupMember
 import com.elias.autosms.data.GroupWithCount
+import com.elias.autosms.data.PhoneNumbers
 import com.elias.autosms.data.SmsScheduleDatabase
 import com.elias.autosms.databinding.ActivityGroupsBinding
 import com.elias.autosms.databinding.ItemGroupBinding
@@ -43,6 +44,7 @@ class GroupsActivity : AppCompatActivity() {
     private val dao by lazy { SmsScheduleDatabase.getDatabase(this).groupDao() }
     private lateinit var adapter: GroupAdapter
     private var groups: List<GroupWithCount> = emptyList()
+    private val deviceCountryIso by lazy { PhoneNumbers.deviceCountryIso(this) }
 
     private var activeEditorSheet: BottomSheetDialog? = null
     private var pendingSheetContactHandler: ((name: String, number: String) -> Unit)? = null
@@ -123,13 +125,19 @@ class GroupsActivity : AppCompatActivity() {
                     val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
                     if (nameIndex != -1 && numberIndex != -1) {
                         val contactName = cursor.getString(nameIndex)
-                        val phoneNumber = cursor.getString(numberIndex)
-                        if (!phoneNumber.isNullOrBlank()) {
-                            pendingSheetContactHandler?.invoke(contactName.orEmpty(), phoneNumber)
+                        val rawNumber = cursor.getString(numberIndex)
+                        val cleanNumber = rawNumber?.let { PhoneNumbers.sanitize(it) }
+                        if (cleanNumber != null) {
+                            val displayName = contactName?.trim().orEmpty().ifBlank { cleanNumber }
+                            pendingSheetContactHandler?.invoke(displayName, cleanNumber)
+                        } else {
+                            Toast.makeText(this, getString(R.string.please_enter_valid_phone_number), Toast.LENGTH_SHORT).show()
                         }
                     } else {
                         Toast.makeText(this, getString(R.string.error_contact_details), Toast.LENGTH_SHORT).show()
                     }
+                } else {
+                    Toast.makeText(this, getString(R.string.error_contact_details), Toast.LENGTH_SHORT).show()
                 }
             }
         } catch (e: Exception) {
@@ -208,13 +216,17 @@ class GroupsActivity : AppCompatActivity() {
         }
 
         fun addDraftMember(name: String, number: String): Boolean {
-            val trimmed = number.trim()
-            val digits = trimmed.filter { it.isDigit() }
-            if (draftMembers.any { it.number.filter { c -> c.isDigit() } == digits }) {
+            val cleanNumber = PhoneNumbers.sanitize(number)
+            if (cleanNumber == null) {
+                Toast.makeText(this, R.string.please_enter_valid_phone_number, Toast.LENGTH_SHORT).show()
+                return false
+            }
+            val key = PhoneNumbers.dedupeKey(cleanNumber, deviceCountryIso)
+            if (draftMembers.any { PhoneNumbers.dedupeKey(it.number, deviceCountryIso) == key }) {
                 Toast.makeText(this, R.string.recipient_already_added, Toast.LENGTH_SHORT).show()
                 return false
             }
-            draftMembers += GroupMember(id = 0L, groupId = existing?.id ?: 0L, name = name.trim(), number = trimmed)
+            draftMembers += GroupMember(id = 0L, groupId = existing?.id ?: 0L, name = name.trim(), number = cleanNumber)
             renderMembers()
             return true
         }
@@ -279,6 +291,23 @@ class GroupsActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             d.inputLayoutSheetGroupName.error = null
+            if (d.layoutInlineAddNumber.visibility == View.VISIBLE) {
+                val pendingRaw = d.editInlineMemberNumber.text?.toString().orEmpty().trim()
+                if (pendingRaw.isNotEmpty()) {
+                    if (!isValidPhoneNumber(pendingRaw)) {
+                        d.inputLayoutInlineMemberNumber.error = getString(R.string.please_enter_valid_phone_number)
+                        return@setOnClickListener
+                    }
+                    if (!addDraftMember(d.editInlineMemberName.text?.toString().orEmpty(), pendingRaw)) {
+                        d.inputLayoutInlineMemberNumber.error = getString(R.string.recipient_already_added)
+                        return@setOnClickListener
+                    }
+                    d.editInlineMemberName.setText("")
+                    d.editInlineMemberNumber.setText("")
+                    d.inputLayoutInlineMemberNumber.error = null
+                    d.layoutInlineAddNumber.visibility = View.GONE
+                }
+            }
             d.buttonSheetSave.isEnabled = false
             lifecycleScope.launch {
                 try {
@@ -343,7 +372,7 @@ class GroupsActivity : AppCompatActivity() {
     }
 
     private fun isValidPhoneNumber(phoneNumber: String): Boolean =
-            phoneNumber.replace(Regex("[^0-9]"), "").length >= 3
+            PhoneNumbers.isValid(phoneNumber)
 
     private fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
