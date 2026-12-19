@@ -466,6 +466,49 @@ class BatchSmsSenderTest {
     }
 
     @Test
+    fun selectChunkRespectsMaxPartsAndAlwaysTakesAtLeastOne() {
+        assertEquals(emptyList<Recipient>() to emptyList<Recipient>(), BatchSmsSender.selectChunk(emptyList(), { 1 }))
+
+        val thirty = (1..30).map { Recipient("P$it", "04000000${it.toString().padStart(2, '0')}") }
+        val (firstChunk, rest) = BatchSmsSender.selectChunk(thirty, { 1 }, maxParts = 25)
+        assertEquals(25, firstChunk.size)
+        assertEquals(5, rest.size)
+
+        val ten = (1..10).map { Recipient("M$it", "04110000${it.toString().padStart(2, '0')}") }
+        val (multiChunk, multiRest) = BatchSmsSender.selectChunk(ten, { 3 }, maxParts = 25)
+        assertEquals(8, multiChunk.size)
+        assertEquals(2, multiRest.size)
+
+        val oversized = listOf(r0, r1)
+        val (oneChunk, oneRest) = BatchSmsSender.selectChunk(oversized, { 30 }, maxParts = 25)
+        assertEquals(listOf(r0), oneChunk)
+        assertEquals(listOf(r1), oneRest)
+    }
+
+    @Test
+    fun sendBatchUsesExternalAcquireRateLimitWhenProvided() = runBlocking {
+        val acquiredParts = mutableListOf<Int>()
+        val result = BatchSmsSender.sendBatch(
+                pending = listOf(r0, r1),
+                messageFor = { "Hi" },
+                markSent = { _, _ -> },
+                sendToRadio = { _, _, _, cb ->
+                    cb(0, BatchSmsSender.RESULT_OK)
+                    1
+                },
+                dispatchDelayMs = 0L,
+                overallTimeoutMs = 500L,
+                estimateParts = { r, _ -> if (r == r0) 2 else 3 },
+                acquireRateLimit = { parts ->
+                    acquiredParts += parts
+                    false
+                }
+        )
+        assertEquals(listOf(2, 3), acquiredParts)
+        assertEquals(listOf(r0, r1), result.sent)
+    }
+
+    @Test
     fun staleTokenFromPreviousRunNonceDoesNotHitCurrentAttempt() {
         val oldToken = "work-1:0_aaaa1111:0"
         val newToken = "work-1:1_bbbb2222:0"

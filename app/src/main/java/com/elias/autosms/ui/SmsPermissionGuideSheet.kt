@@ -35,6 +35,8 @@ import com.elias.autosms.utils.SmsPermission
 import com.elias.autosms.utils.TestSmsOutcome
 import com.elias.autosms.utils.TestSmsResultMapper
 import com.elias.autosms.worker.SmsManagerProvider
+import com.elias.autosms.worker.SmsManagerResolution
+import com.elias.autosms.worker.SmsRateLimiter
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -205,6 +207,19 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         binding.buttonExtraBattery.setOnClickListener {
             val ctx = context ?: return@setOnClickListener
             SettingsIntents.requestIgnoreBatteryOptimizations(ctx)
+        }
+
+        binding.buttonExtraDefaultSim.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            SettingsIntents.openSimSettings(ctx)
+        }
+
+        binding.switchAllowDefaultSimFallback.setOnCheckedChangeListener { _, isChecked ->
+            val ctx = context ?: return@setOnCheckedChangeListener
+            if (AppPrefs.isDefaultSimFallbackAllowed(ctx) != isChecked) {
+                AppPrefs.setDefaultSimFallbackAllowed(ctx, isChecked)
+                if (_binding != null && isAdded) renderState()
+            }
         }
 
         binding.buttonToggleTestSms.setOnClickListener {
@@ -412,6 +427,17 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
                 if (Build.VERSION.SDK_INT >= PermissionHealth.API_POST_NOTIFICATIONS) View.VISIBLE else View.GONE
         b.statusNotificationsOk.visibility = if (health.notificationsGranted) View.VISIBLE else View.GONE
         b.buttonExtraNotifications.visibility = if (health.notificationsGranted) View.GONE else View.VISIBLE
+
+        // Dual-SIM default SMS SIM (shown only when 2+ SIMs ready and SMS is "Ask every time")
+        val dualSimStatus = SmsManagerProvider.getDualSimSmsStatus(b.root.context)
+        b.rowExtraDefaultSmsSim.visibility =
+                if (dualSimStatus.isAskEveryTimeDualSim) View.VISIBLE else View.GONE
+        if (dualSimStatus.isAskEveryTimeDualSim) {
+            b.statusDefaultSimOk.visibility = if (dualSimStatus.allowFallback) View.VISIBLE else View.GONE
+            if (b.switchAllowDefaultSimFallback.isChecked != dualSimStatus.allowFallback) {
+                b.switchAllowDefaultSimFallback.isChecked = dualSimStatus.allowFallback
+            }
+        }
     }
 
     private fun sendTestSms() {
@@ -458,34 +484,53 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         b.textTestSmsStatus.visibility = View.VISIBLE
         b.textTestSmsStatus.setText(R.string.perm_guide_test_sms_sending)
 
-        val smsManager = SmsManagerProvider.resolve(appCtx)
-        if (smsManager == null) {
-            SmsSentCallbackRegistry.unregister(token)
-            activeTestSmsToken = null
-            b.buttonSendTestSmsNow.isEnabled = true
-            b.textTestSmsStatus.setText(R.string.perm_guide_test_sms_unavailable)
-            return
-        }
+        val resolution = SmsManagerProvider.resolveWithDetails(appCtx)
+        val smsManager =
+                when (resolution) {
+                    is SmsManagerResolution.Ready -> resolution.smsManager
+                    SmsManagerResolution.NeedsDefaultSmsSim -> {
+                        SmsSentCallbackRegistry.unregister(token)
+                        activeTestSmsToken = null
+                        b.buttonSendTestSmsNow.isEnabled = true
+                        b.textTestSmsStatus.setText(R.string.perm_guide_test_sms_pick_sim)
+                        return
+                    }
+                    SmsManagerResolution.Unavailable -> {
+                        SmsSentCallbackRegistry.unregister(token)
+                        activeTestSmsToken = null
+                        b.buttonSendTestSmsNow.isEnabled = true
+                        b.textTestSmsStatus.setText(R.string.perm_guide_test_sms_unavailable)
+                        return
+                    }
+                }
 
-        try {
-            smsManager.sendTextMessage(
-                    number,
-                    null,
-                    getString(R.string.perm_guide_test_sms_message),
-                    sentIntent,
-                    null
-            )
-        } catch (_: Exception) {
-            SmsSentCallbackRegistry.unregister(token)
-            activeTestSmsToken = null
-            b.buttonSendTestSmsNow.isEnabled = true
-            b.textTestSmsStatus.setText(R.string.perm_guide_test_sms_failed)
-            return
-        }
+        val testMessage = getString(R.string.perm_guide_test_sms_message)
+        val testParts =
+                try {
+                    smsManager.divideMessage(testMessage).size.coerceAtLeast(1)
+                } catch (_: Exception) {
+                    1
+                }
 
         testSmsJob =
                 viewLifecycleOwner.lifecycleScope.launch {
                     try {
+                        SmsRateLimiter.acquire(appCtx, testParts)
+                        try {
+                            smsManager.sendTextMessage(
+                                    number,
+                                    null,
+                                    testMessage,
+                                    sentIntent,
+                                    null
+                            )
+                        } catch (_: Exception) {
+                            _binding?.let { currentBinding ->
+                                currentBinding.textTestSmsStatus.setText(R.string.perm_guide_test_sms_failed)
+                                currentBinding.buttonSendTestSmsNow.isEnabled = true
+                            }
+                            return@launch
+                        }
                         val code = withTimeoutOrNull(TEST_SMS_TIMEOUT_MS) { deferred.await() }
                         val currentBinding = _binding ?: return@launch
                         val resId =

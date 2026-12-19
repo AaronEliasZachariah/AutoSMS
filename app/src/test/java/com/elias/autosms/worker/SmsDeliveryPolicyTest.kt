@@ -279,6 +279,53 @@ class SmsDeliveryPolicyTest {
         assertTrue(first.isTransient)
         assertEquals(65_000L, first.delayMs)
 
+        // Strict exact schedule (sendIfMissed = false) still retries rate-limit cooldowns.
+        val strictRateLimit =
+                SmsDeliveryPolicy.planRetry(
+                        failedCount = 1,
+                        unsentCount = 0,
+                        failureCodes = limitExceeded,
+                        attemptIndex = 0,
+                        anchorTimeMillis = anchor,
+                        nowMillis = anchor,
+                        sendIfMissed = false,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                ) as RetryDecision.RetryAfter
+        assertTrue(strictRateLimit.isTransient)
+        assertEquals(65_000L, strictRateLimit.delayMs)
+
+        // Strict rate-limit retry still respects MAX_RATE_LIMIT_ATTEMPTS and nextOccurrenceMillis.
+        assertEquals(
+                RetryDecision.GiveUp,
+                SmsDeliveryPolicy.planRetry(
+                        failedCount = 1,
+                        unsentCount = 0,
+                        failureCodes = limitExceeded,
+                        attemptIndex = SmsDeliveryPolicy.MAX_RATE_LIMIT_ATTEMPTS,
+                        anchorTimeMillis = anchor,
+                        nowMillis = anchor,
+                        sendIfMissed = false,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false
+                )
+        )
+        assertEquals(
+                RetryDecision.GiveUp,
+                SmsDeliveryPolicy.planRetry(
+                        failedCount = 1,
+                        unsentCount = 0,
+                        failureCodes = limitExceeded,
+                        attemptIndex = 0,
+                        anchorTimeMillis = anchor,
+                        nowMillis = anchor,
+                        sendIfMissed = false,
+                        missedCutoffMinutes = 120,
+                        wasInexactAlarm = false,
+                        nextOccurrenceMillis = anchor + 90_000L
+                )
+        )
+
         // Stops when remaining window is shorter than minimum 60s rate-limit cooldown.
         assertEquals(
                 RetryDecision.GiveUp,

@@ -31,9 +31,11 @@ sealed class DueNotificationPlan {
             val useNotificationGroup: Boolean
     ) : DueNotificationPlan()
 
-    data class SummaryOnly(
+    data class IndividualWithOverflow(
+            val individualRecipients: List<Recipient>,
+            val overflowRecipients: List<Recipient>,
             val totalCount: Int,
-            val namesSummary: String
+            val overflowNamesSummary: String
     ) : DueNotificationPlan()
 }
 
@@ -56,9 +58,12 @@ object SendNotificationPolicy {
     const val SENT_NOTIFICATION_ID = 1001
     const val PROGRESS_NOTIFICATION_ID = 1002
     const val SKIPPED_NOTIFICATION_ID = 1003
+    const val INVALID_NUMBERS_NOTIFICATION_ID = 1004
 
     /** Cap individual reminder-mode notifications below Android's 25/package limit. */
     const val MAX_INDIVIDUAL_DUE_NOTIFICATIONS = 20
+    /** When > 20 recipients, post 19 individually + 1 summary opening the full in-app list. */
+    const val MAX_INDIVIDUAL_WHEN_OVERFLOW = 19
 
     fun sentTagFor(scheduleId: Long): String = "sent_$scheduleId"
 
@@ -122,13 +127,17 @@ object SendNotificationPolicy {
 
     /**
      * Plans Reminder Mode notifications so large groups (> [MAX_INDIVIDUAL_DUE_NOTIFICATIONS])
-     * collapse to a single summary notification instead of hitting Android's 25-notification cap.
+     * post [MAX_INDIVIDUAL_WHEN_OVERFLOW] individual notifications plus a summary that opens the
+     * in-app compose list for the rest, staying under Android's 25-notification cap.
      */
     fun planDueNotifications(recipients: List<Recipient>): DueNotificationPlan =
             if (recipients.size > MAX_INDIVIDUAL_DUE_NOTIFICATIONS) {
-                DueNotificationPlan.SummaryOnly(
+                val overflow = recipients.drop(MAX_INDIVIDUAL_WHEN_OVERFLOW)
+                DueNotificationPlan.IndividualWithOverflow(
+                        individualRecipients = recipients.take(MAX_INDIVIDUAL_WHEN_OVERFLOW),
+                        overflowRecipients = overflow,
                         totalCount = recipients.size,
-                        namesSummary = formatNamesSummary(recipients.map { it.name })
+                        overflowNamesSummary = formatNamesSummary(overflow.map { it.name })
                 )
             } else {
                 DueNotificationPlan.Individual(

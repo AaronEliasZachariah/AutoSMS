@@ -89,6 +89,27 @@ object SmsFallbackNotifier {
                 )
             }
 
+    fun buildOpenReminderListIntent(
+            context: Context,
+            schedule: SmsSchedule,
+            recipients: List<Recipient>
+    ): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_OPEN_REMINDER_LIST, true)
+                putExtra(MainActivity.EXTRA_REMINDER_TITLE, schedule.recipientSummary())
+                putExtra(MainActivity.EXTRA_REMINDER_MESSAGE, schedule.message)
+                putExtra(MainActivity.EXTRA_REMINDER_IS_GROUP, schedule.isGroupSchedule())
+                putParcelableArrayListExtra(
+                        MainActivity.EXTRA_REMINDER_RECIPIENTS,
+                        ArrayList(recipients)
+                )
+                addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+
     fun canPostNotifications(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -98,10 +119,11 @@ object SmsFallbackNotifier {
     }
 
     /**
-     * Posts Reminder Mode "tap to send" notifications. Large groups (>20) collapse to a single
-     * summary notification so Android's 25-notification-per-app cap never drops recipients.
+     * Posts Reminder Mode "tap to send" notifications. Large groups (>20) post the first 19
+     * individually plus a group summary that opens an in-app compose list for all remaining
+     * recipients, staying under Android's 25-notification-per-app cap.
      *
-     * @return true if at least one notification was posted.
+     * @return true if at least one actionable notification was posted.
      */
     fun notifyDue(
             context: Context,
@@ -109,6 +131,7 @@ object SmsFallbackNotifier {
             recipients: List<Recipient> = schedule.recipients(),
             all: List<Recipient> = schedule.recipients()
     ): Boolean {
+        if (recipients.isEmpty()) return false
         createChannel(context)
         if (!canPostNotifications(context)) {
             Log.w(TAG, "Notifications not allowed; can't show tap-to-send for ${schedule.id}")
@@ -120,65 +143,78 @@ object SmsFallbackNotifier {
                 buildOpenPermissionGuideIntent(context),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val groupKey = SendNotificationPolicy.dueGroupKeyFor(schedule.id)
         return when (val plan = SendNotificationPolicy.planDueNotifications(recipients)) {
-            is DueNotificationPlan.SummaryOnly -> {
-                val title = context.getString(R.string.fallback_summary_only_title, plan.totalCount)
-                val body = context.getString(R.string.fallback_summary_only_text, plan.namesSummary)
-                val open = openMainIntent(context)
-                val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            is DueNotificationPlan.IndividualWithOverflow -> {
+                var posted = false
+                plan.individualRecipients.forEach { r ->
+                    posted =
+                            postIndividualDueNotification(
+                                    context = context,
+                                    schedule = schedule,
+                                    recipient = r,
+                                    all = all,
+                                    groupKey = groupKey,
+                                    useGroup = true,
+                                    turnOnTextingIntent = turnOnTextingIntent
+                            ) || posted
+                }
+                val summaryBody =
+                        context.getString(
+                                R.string.fallback_overflow_summary_text,
+                                plan.overflowRecipients.size,
+                                plan.overflowNamesSummary
+                        )
+                val openListIntent =
+                        PendingIntent.getActivity(
+                                context,
+                                requestCode(schedule.id, SUMMARY_NOTIFICATION_OFFSET),
+                                buildOpenReminderListIntent(
+                                        context = context,
+                                        schedule = schedule,
+                                        recipients = plan.overflowRecipients + plan.individualRecipients
+                                ),
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                val summary = NotificationCompat.Builder(context, CHANNEL_ID)
                         .setSmallIcon(R.drawable.ic_notification_send)
-                        .setContentTitle(title)
-                        .setContentText(body)
+                        .setContentTitle(
+                                context.getString(R.string.fallback_group_summary_title, plan.totalCount)
+                        )
+                        .setContentText(summaryBody)
                         .setSubText(context.getString(R.string.fallback_notification_subtext))
-                        .setStyle(NotificationCompat.BigTextStyle().bigText("$body\n\n${schedule.message}"))
+                        .setStyle(
+                                NotificationCompat.BigTextStyle()
+                                        .bigText("$summaryBody\n\n${schedule.message}")
+                        )
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                        .setContentIntent(open)
+                        .setContentIntent(openListIntent)
                         .addAction(
                                 0,
                                 context.getString(R.string.fallback_notification_turn_on_texting),
                                 turnOnTextingIntent
                         )
+                        .setGroup(groupKey)
+                        .setGroupSummary(true)
                         .setAutoCancel(true)
                         .build()
-                post(context, tagFor(schedule.id), 0, notification)
+                val summaryPosted = post(context, tagFor(schedule.id), SUMMARY_NOTIFICATION_OFFSET, summary)
+                posted || summaryPosted
             }
             is DueNotificationPlan.Individual -> {
-                val groupKey = SendNotificationPolicy.dueGroupKeyFor(schedule.id)
                 var posted = false
                 plan.recipients.forEach { r ->
-                    // Index in the full list, so ids/request codes stay stable across partial runs.
-                    val index = all.indexOf(r).let { if (it < 0) all.size else it }
-                    val text = schedule.messageFor(r.name)
-                    val compose = buildComposeIntent(r.number, text)
-                    // Direct activity PendingIntent (no trampoline) — required on Android 12+.
-                    val contentIntent = PendingIntent.getActivity(
-                            context,
-                            requestCode(schedule.id, index),
-                            compose,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                            .setSmallIcon(R.drawable.ic_notification_send)
-                            .setContentTitle(context.getString(R.string.fallback_notification_title, r.name))
-                            .setContentText(text)
-                            .setSubText(context.getString(R.string.fallback_notification_subtext))
-                            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                            .setPriority(NotificationCompat.PRIORITY_HIGH)
-                            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                            .setContentIntent(contentIntent)
-                            .addAction(0, context.getString(R.string.fallback_notification_action), contentIntent)
-                            .addAction(
-                                    0,
-                                    context.getString(R.string.fallback_notification_turn_on_texting),
-                                    turnOnTextingIntent
-                            )
-                            .setAutoCancel(true)
-                    if (plan.useNotificationGroup) {
-                        builder.setGroup(groupKey)
-                                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
-                    }
-                    posted = post(context, tagFor(schedule.id), index, builder.build()) || posted
+                    posted =
+                            postIndividualDueNotification(
+                                    context = context,
+                                    schedule = schedule,
+                                    recipient = r,
+                                    all = all,
+                                    groupKey = groupKey,
+                                    useGroup = plan.useNotificationGroup,
+                                    turnOnTextingIntent = turnOnTextingIntent
+                            ) || posted
                 }
                 if (plan.useNotificationGroup && posted) {
                     val summary = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -204,6 +240,49 @@ object SmsFallbackNotifier {
         }
     }
 
+    private fun postIndividualDueNotification(
+            context: Context,
+            schedule: SmsSchedule,
+            recipient: Recipient,
+            all: List<Recipient>,
+            groupKey: String,
+            useGroup: Boolean,
+            turnOnTextingIntent: PendingIntent
+    ): Boolean {
+        // Index in the full list, so ids/request codes stay stable across partial runs.
+        val index = all.indexOf(recipient).let { if (it < 0) all.size else it }
+        val text = schedule.messageFor(recipient.name)
+        val compose = buildComposeIntent(recipient.number, text)
+        // Direct activity PendingIntent (no trampoline) — required on Android 12+.
+        val contentIntent = PendingIntent.getActivity(
+                context,
+                requestCode(schedule.id, index),
+                compose,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_send)
+                .setContentTitle(context.getString(R.string.fallback_notification_title, recipient.name))
+                .setContentText(text)
+                .setSubText(context.getString(R.string.fallback_notification_subtext))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setContentIntent(contentIntent)
+                .addAction(0, context.getString(R.string.fallback_notification_action), contentIntent)
+                .addAction(
+                        0,
+                        context.getString(R.string.fallback_notification_turn_on_texting),
+                        turnOnTextingIntent
+                )
+                .setAutoCancel(true)
+        if (useGroup) {
+            builder.setGroup(groupKey)
+                    .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
+        }
+        return post(context, tagFor(schedule.id), index, builder.build())
+    }
+
     /** Confirmation after an automated send, unconfirmed timeout warning, or failure alert. */
     fun notifySent(
             context: Context,
@@ -211,7 +290,8 @@ object SmsFallbackNotifier {
             sent: List<Recipient>,
             failed: List<Recipient>,
             unconfirmed: List<Recipient> = emptyList(),
-            failureCodes: Map<String, Set<Int>> = emptyMap()
+            failureCodes: Map<String, Set<Int>> = emptyMap(),
+            fallbackSimName: String? = null
     ) {
         createChannel(context)
         if (!canPostNotifications(context)) {
@@ -233,7 +313,7 @@ object SmsFallbackNotifier {
         val (title, text) = when (plan.noticeKind) {
             FinalNoticeKind.ALL_FAILED -> {
                 context.getString(R.string.send_failed_notification_title, failedNames) to
-                        failureTextFor(context, failedNames, failureCodes)
+                        failureTextFor(context, failedNames, failureCodes, fallbackSimName)
             }
             FinalNoticeKind.SENT_WITH_FAILURES -> {
                 val heading = if (sent.isNotEmpty()) {
@@ -241,7 +321,7 @@ object SmsFallbackNotifier {
                 } else {
                     context.getString(R.string.send_unconfirmed_notification_title, unconfirmedNames)
                 }
-                val failBody = failureTextFor(context, failedNames, failureCodes)
+                val failBody = failureTextFor(context, failedNames, failureCodes, fallbackSimName)
                 val body = if (unconfirmed.isNotEmpty() && sent.isNotEmpty()) {
                     "$failBody\n" +
                             context.getString(
@@ -291,7 +371,8 @@ object SmsFallbackNotifier {
     private fun failureTextFor(
             context: Context,
             failedNames: String,
-            failureCodes: Map<String, Set<Int>>
+            failureCodes: Map<String, Set<Int>>,
+            fallbackSimName: String? = null
     ): String = when (SendNotificationPolicy.classifyFailureReason(failureCodes)) {
         SmsFailureReason.NO_SERVICE ->
             context.getString(R.string.sent_notification_failed_no_service, failedNames)
@@ -304,7 +385,74 @@ object SmsFallbackNotifier {
         SmsFailureReason.FDN_BLOCKED ->
             context.getString(R.string.sent_notification_failed_fdn, failedNames)
         SmsFailureReason.GENERIC ->
-            context.getString(R.string.sent_notification_failed, failedNames)
+            if (!fallbackSimName.isNullOrBlank()) {
+                context.getString(
+                        R.string.sent_notification_failed_with_sim,
+                        failedNames,
+                        fallbackSimName
+                )
+            } else {
+                context.getString(R.string.sent_notification_failed, failedNames)
+            }
+    }
+
+    /** Posted when one or more numbers in a schedule or group were invalid and skipped. */
+    fun notifyInvalidNumbers(context: Context, schedule: SmsSchedule, invalidCount: Int) {
+        if (invalidCount <= 0) return
+        createChannel(context)
+        if (!canPostNotifications(context)) return
+        val title =
+                context.resources.getQuantityString(
+                        R.plurals.send_invalid_numbers_title,
+                        invalidCount,
+                        invalidCount
+                )
+        val text = context.getString(R.string.send_invalid_numbers_text)
+        val notification = NotificationCompat.Builder(context, FAILURE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_send)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_ERROR)
+                .setContentIntent(openMainIntent(context))
+                .setAutoCancel(true)
+                .build()
+        post(
+                context,
+                "invalid_${schedule.id}",
+                SendNotificationPolicy.INVALID_NUMBERS_NOTIFICATION_ID,
+                notification
+        )
+    }
+
+    /** Posted when a dual-SIM phone is set to "Ask every time" for SMS without opt-in fallback. */
+    fun notifyDefaultSmsSimRequired(context: Context, schedule: SmsSchedule) {
+        createChannel(context)
+        if (!canPostNotifications(context)) return
+        val openGuide = PendingIntent.getActivity(
+                context,
+                GUIDE_REQUEST_CODE,
+                buildOpenPermissionGuideIntent(context),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val text = context.getString(R.string.send_pick_default_sim_text)
+        val notification = NotificationCompat.Builder(context, FAILURE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_send)
+                .setContentTitle(context.getString(R.string.send_pick_default_sim_title))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_ERROR)
+                .setContentIntent(openGuide)
+                .setAutoCancel(true)
+                .build()
+        post(
+                context,
+                SendNotificationPolicy.sentTagFor(schedule.id),
+                SendNotificationPolicy.SENT_NOTIFICATION_ID,
+                notification
+        )
     }
 
     /** Posted when SMS capability is unavailable (e.g. Wi-Fi-only tablet or no active SIM). */

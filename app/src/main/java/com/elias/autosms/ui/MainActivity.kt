@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -20,6 +21,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.elias.autosms.R
+import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsScheduleDatabase
 import com.elias.autosms.databinding.ActivityMainBinding
 import com.elias.autosms.repository.SmsScheduleRepository
@@ -50,6 +52,11 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_OPEN_PERMISSION_GUIDE = "open_permission_guide"
+        const val EXTRA_OPEN_REMINDER_LIST = "open_reminder_list"
+        const val EXTRA_REMINDER_TITLE = "reminder_title"
+        const val EXTRA_REMINDER_MESSAGE = "reminder_message"
+        const val EXTRA_REMINDER_IS_GROUP = "reminder_is_group"
+        const val EXTRA_REMINDER_RECIPIENTS = "reminder_recipients"
         // Per-process guard so the notification prompt doesn't reappear on every rotation/launch.
         private var notificationPromptShownThisProcess = false
     }
@@ -115,7 +122,10 @@ class MainActivity : AppCompatActivity() {
         setupSortButton()
         setupPermissionGuideResultListener()
         val openedGuideFromIntent = handleGuideIntent(intent)
-        if (savedInstanceState == null && !openedGuideFromIntent) checkPermissions()
+        val openedReminderFromIntent = handleReminderIntent(intent)
+        if (savedInstanceState == null && !openedGuideFromIntent && !openedReminderFromIntent) {
+            checkPermissions()
+        }
         observeSchedules()
         restoreAlarmsIfNeeded()
     }
@@ -124,6 +134,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleGuideIntent(intent)
+        handleReminderIntent(intent)
     }
 
     override fun onResume() {
@@ -284,6 +295,23 @@ class MainActivity : AppCompatActivity() {
         bannerDismissedUntilLeave = false
         updateReminderModeBanner()
         SmsPermissionGuideSheet.show(supportFragmentManager)
+        return true
+    }
+
+    private fun handleReminderIntent(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_REMINDER_LIST, false) != true) return false
+        intent.removeExtra(EXTRA_OPEN_REMINDER_LIST)
+        val title = intent.getStringExtra(EXTRA_REMINDER_TITLE).orEmpty()
+        val message = intent.getStringExtra(EXTRA_REMINDER_MESSAGE).orEmpty()
+        val isGroup = intent.getBooleanExtra(EXTRA_REMINDER_IS_GROUP, false)
+        val recipients =
+                IntentCompat.getParcelableArrayListExtra(
+                        intent,
+                        EXTRA_REMINDER_RECIPIENTS,
+                        Recipient::class.java
+                )
+                        ?: return false
+        ReminderRecipientsSheet.show(supportFragmentManager, title, message, isGroup, recipients)
         return true
     }
 

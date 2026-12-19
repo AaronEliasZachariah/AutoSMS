@@ -51,6 +51,17 @@ object SettingsIntents {
 
     fun openBatterySettings(context: Context): Boolean = requestIgnoreBatteryOptimizations(context)
 
+    fun openSimSettings(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (tryStart(context, Intent(Settings.ACTION_MANAGE_ALL_SIM_PROFILES_SETTINGS))) {
+                return true
+            }
+        }
+        return tryStart(context, Intent(Settings.ACTION_WIRELESS_SETTINGS)) ||
+                tryStart(context, Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS)) ||
+                tryStart(context, Intent(Settings.ACTION_SETTINGS))
+    }
+
     fun buildManageUnusedAppRestrictionsIntent(context: Context): Intent? =
             try {
                 IntentCompat.createManageUnusedAppRestrictionsIntent(context, context.packageName)

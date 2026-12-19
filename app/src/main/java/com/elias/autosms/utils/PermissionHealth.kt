@@ -10,12 +10,15 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.PackageManagerCompat
 
+import com.elias.autosms.worker.SmsManagerProvider
+
 enum class AppPermission {
     SEND_SMS,
     POST_NOTIFICATIONS,
     EXACT_ALARMS,
     HIBERNATION_DISABLED,
-    BATTERY_UNRESTRICTED
+    BATTERY_UNRESTRICTED,
+    DEFAULT_SMS_SIM
 }
 
 enum class HibernationStatus {
@@ -39,7 +42,8 @@ data class PermissionSnapshot(
         val exactAlarmsGranted: Boolean,
         val batteryUnrestricted: Boolean,
         val installerPackage: String?,
-        val hibernationStatus: HibernationStatus = HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN
+        val hibernationStatus: HibernationStatus = HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN,
+        val defaultSmsSimNeedsAction: Boolean = false
 )
 
 data class PermissionHealthReport(
@@ -51,7 +55,8 @@ data class PermissionHealthReport(
         val missingRequired: List<AppPermission>,
         val missingOptional: List<AppPermission>,
         val isSmsPermanentlyDenied: Boolean,
-        val isRestrictedSettingsLikely: Boolean
+        val isRestrictedSettingsLikely: Boolean,
+        val defaultSmsSimNeedsAction: Boolean = false
 ) {
     val missingAll: List<AppPermission>
         get() = missingRequired + missingOptional
@@ -126,6 +131,7 @@ object PermissionHealth {
                 add(AppPermission.HIBERNATION_DISABLED)
             }
             if (!snapshot.batteryUnrestricted) add(AppPermission.BATTERY_UNRESTRICTED)
+            if (snapshot.defaultSmsSimNeedsAction) add(AppPermission.DEFAULT_SMS_SIM)
         }
 
         val isPermanentlyDenied =
@@ -149,7 +155,8 @@ object PermissionHealth {
                 missingRequired = missingRequired,
                 missingOptional = missingOptional,
                 isSmsPermanentlyDenied = isPermanentlyDenied,
-                isRestrictedSettingsLikely = isRestrictedLikely
+                isRestrictedSettingsLikely = isRestrictedLikely,
+                defaultSmsSimNeedsAction = snapshot.defaultSmsSimNeedsAction
         )
     }
 
@@ -193,7 +200,8 @@ object PermissionHealth {
                         exactAlarmsGranted = exactAlarmsGranted,
                         batteryUnrestricted = batteryUnrestricted,
                         installerPackage = getInstallerPackage(context),
-                        hibernationStatus = hibernationStatus
+                        hibernationStatus = hibernationStatus,
+                        defaultSmsSimNeedsAction = SmsManagerProvider.getDualSimSmsStatus(context).needsUserAction
                 )
         )
     }

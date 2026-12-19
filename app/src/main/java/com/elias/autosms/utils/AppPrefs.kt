@@ -13,6 +13,7 @@ object AppPrefs {
     private const val KEY_NOTIF_PERMISSION_DENIED = "notif_permission_denied"
     private const val KEY_BATTERY_TIP_SHOWN = "battery_tip_shown"
     private const val KEY_FIRST_SCHEDULE_CREATED = "first_schedule_created"
+    private const val KEY_ALLOW_DEFAULT_SIM_FALLBACK = "allow_default_sim_fallback"
     private const val KEY_SUCCESSFUL_SENDS = "successful_auto_sends"
     private const val KEY_REVIEW_PENDING = "review_pending"
     private const val KEY_REVIEW_DONE = "review_done"
@@ -66,6 +67,13 @@ object AppPrefs {
 
     fun markFirstScheduleCreated(context: Context) =
             prefs(context).edit { putBoolean(KEY_FIRST_SCHEDULE_CREATED, true) }
+
+    /** Dual-SIM opt-in to fall back to the default voice/data SIM when SMS is "Ask every time". */
+    fun isDefaultSimFallbackAllowed(context: Context): Boolean =
+            prefs(context).getBoolean(KEY_ALLOW_DEFAULT_SIM_FALLBACK, false)
+
+    fun setDefaultSimFallbackAllowed(context: Context, allowed: Boolean) =
+            prefs(context).edit { putBoolean(KEY_ALLOW_DEFAULT_SIM_FALLBACK, allowed) }
 
     /** Review-card state; the rules live in [ReviewCardPolicy]. */
     private class PrefsReviewStore(private val p: android.content.SharedPreferences) : ReviewStore {

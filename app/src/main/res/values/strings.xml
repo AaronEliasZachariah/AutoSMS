@@ -124,20 +124,34 @@
     <string name="sent_notification_title">Sent to %1$s</string>
     <string name="send_failed_notification_title">Couldn\'t send to %1$s</string>
     <string name="sent_notification_failed">Couldn\'t send to %1$s. Check your signal and the number.</string>
+    <string name="sent_notification_failed_with_sim">Couldn\'t send to %1$s using %2$s. Check your signal, SIM settings, and the number.</string>
+    <string name="default_sim_label">your default SIM</string>
     <string name="sent_notification_failed_no_service">Couldn\'t send to %1$s — no mobile service.</string>
     <string name="sent_notification_failed_radio_off">Couldn\'t send to %1$s — airplane mode or radio is off.</string>
-    <string name="sent_notification_failed_limit">Couldn\'t send to %1$s — Android SMS rate limit reached.</string>
+    <string name="sent_notification_failed_limit">Couldn\'t send to %1$s — Android SMS rate limit reached. These weren\'t sent.</string>
     <string name="sent_notification_failed_short_code">Couldn\'t send to %1$s — carrier or device blocked this short code.</string>
     <string name="sent_notification_failed_fdn">Couldn\'t send to %1$s — blocked by Fixed Dialing Numbers on your SIM.</string>
-    <string name="send_unconfirmed_notification_title">Unconfirmed: %1$s</string>
-    <string name="send_unconfirmed_notification_text">No delivery confirmation from the radio. Your phone may have shown an SMS prompt or hit a carrier limit.</string>
-    <string name="sent_with_unconfirmed_notification_title">Sent to %1$s (some unconfirmed)</string>
-    <string name="sent_with_unconfirmed_notification_text">Unconfirmed: %1$s. Your phone may have shown an SMS prompt or hit a carrier limit.</string>
+    <string name="send_unconfirmed_notification_title">Not confirmed: %1$s</string>
+    <string name="send_unconfirmed_notification_text">Android didn\'t confirm this text was sent. It may still have gone out — check your Messages app before resending.</string>
+    <string name="sent_with_unconfirmed_notification_title">Sent to %1$s (some not confirmed)</string>
+    <string name="sent_with_unconfirmed_notification_text">Not confirmed: %1$s. Check your Messages app before resending.</string>
     <string name="send_unavailable_title">Can\'t send SMS on this device</string>
     <string name="send_unavailable_text">No SMS service is available (for example, a Wi-Fi-only tablet or no active SIM).</string>
+    <string name="send_pick_default_sim_title">Pick a default SIM for SMS</string>
+    <string name="send_pick_default_sim_text">Your phone is set to \"Ask every time\" for SMS. Pick a default SIM in Settings › SIMs › SMS, or allow fallback in Setup health.</string>
+    <plurals name="send_invalid_numbers_title">
+        <item quantity="one">Couldn\'t send to 1 invalid number</item>
+        <item quantity="other">Couldn\'t send to %1$d invalid numbers</item>
+    </plurals>
+    <string name="send_invalid_numbers_text">Check the phone numbers in this schedule or group and fix any that aren\'t valid.</string>
     <string name="fallback_group_summary_title">%1$d messages ready to send</string>
     <string name="fallback_summary_only_title">Message to %1$d people is ready</string>
     <string name="fallback_summary_only_text">Recipients: %1$s. Turn on texting in AutoSMS to send to large groups automatically.</string>
+    <string name="fallback_overflow_summary_text">+%1$d more (%2$s) — tap to open and send</string>
+    <string name="reminder_sheet_title">Messages ready to send</string>
+    <string name="reminder_sheet_subtitle">Tap each person to open your SMS app with the message filled in.</string>
+    <string name="reminder_sheet_opened">Opened ✓</string>
+    <string name="no_sms_app_found">No SMS app found on this device.</string>
     <string name="notify_on_send">Notify me when sent</string>
     <string name="notify_on_send_subtitle">Shows a notification each time this message is sent automatically.</string>
 
@@ -294,6 +308,10 @@
     <string name="perm_guide_extra_hibernation_title">Pause app activity if unused</string>
     <string name="perm_guide_extra_hibernation_desc">Keep turned off so long-range schedules stay active</string>
     <string name="perm_guide_extra_battery_title">Unrestricted battery</string>
+    <string name="perm_guide_extra_default_sim_title">Default SIM for SMS</string>
+    <string name="perm_guide_extra_default_sim_desc">Pick a default SIM for SMS (Settings › SIMs › SMS)</string>
+    <string name="perm_guide_extra_default_sim_opt_in">Use default voice/data SIM instead</string>
+    <string name="perm_guide_status_fallback_on">Fallback on</string>
     <string name="perm_guide_extra_action_allow">Allow</string>
     <string name="perm_guide_extra_action_open">Open</string>
     <string name="perm_guide_extra_action_turn_off">Turn off</string>
@@ -310,6 +328,7 @@
     <string name="perm_guide_test_sms_limit">Couldn\'t send: SMS rate limit reached.</string>
     <string name="perm_guide_test_sms_failed">Couldn\'t send test text. Check the number and SMS settings.</string>
     <string name="perm_guide_test_sms_unavailable">SMS isn\'t available on this device (no active SIM or Wi-Fi-only tablet).</string>
+    <string name="perm_guide_test_sms_pick_sim">Pick a default SIM for SMS in Settings (or enable the fallback switch above) first.</string>
     <string name="perm_guide_test_sms_timeout">No confirmation yet. Check if your phone showed an SMS confirmation prompt (e.g. Xiaomi/Oppo/realme).</string>
     <string name="perm_guide_test_sms_invalid_number">Enter a valid phone number.</string>
 

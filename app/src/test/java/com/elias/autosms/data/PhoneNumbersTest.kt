@@ -72,6 +72,64 @@ class PhoneNumbersTest {
     }
 
     @Test
+    fun sanitizeAcceptsUnicodeDigitsAndVanityNumbers() {
+        // Arabic-Indic digits
+        assertEquals("0412345678", PhoneNumbers.sanitize("\u0660\u0664\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668"))
+        // Persian digits
+        assertEquals("09123456789", PhoneNumbers.sanitize("\u06F0\u06F9\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9"))
+        // Full-width digits and separators
+        assertEquals("+61412345678", PhoneNumbers.sanitize("\uFF0B\uFF16\uFF11\uFF0D\uFF14\uFF11\uFF12\uFF0D\uFF13\uFF14\uFF15\uFF0D\uFF16\uFF17\uFF18"))
+        assertEquals("0412345678", PhoneNumbers.sanitize("\uFF10\uFF14\uFF11\uFF12-\uFF13\uFF14\uFF15-\uFF16\uFF17\uFF18"))
+        // Vanity numbers
+        assertEquals("13003569377", PhoneNumbers.sanitize("1300-FLOWERS"))
+        assertEquals("18003569377", PhoneNumbers.sanitize("1-800-FLOWERS"))
+        // Letter-leading strings still rejected
+        assertNull(PhoneNumbers.sanitize("Call +61 412 345 678"))
+        assertNull(PhoneNumbers.sanitize("Call 555"))
+        assertNull(PhoneNumbers.sanitize("abc"))
+    }
+
+    @Test
+    fun parseTypedNumbersSplitsSemicolonAndRejectsDtmfOrShortFragments() {
+        assertEquals(emptyList<String>(), PhoneNumbers.parseTypedNumbers("   "))
+        assertEquals(
+                listOf("0412345678", "0413222333"),
+                PhoneNumbers.parseTypedNumbers("0412345678;0413222333")
+        )
+        assertEquals(
+                listOf("0412345678", "0413222333", "+61400111222"),
+                PhoneNumbers.parseTypedNumbers("0412 345 678, 0413 222 333\n+61 400 111 222")
+        )
+        assertNull(PhoneNumbers.parseTypedNumbers("02 9999 9999,,123"))
+        assertNull(PhoneNumbers.parseTypedNumbers("02 9999 9999;;123"))
+        assertNull(PhoneNumbers.parseTypedNumbers("02 9999 9999,123"))
+        assertNull(PhoneNumbers.parseTypedNumbers("0412345678;ext=99"))
+        // Single unsplit short code remains valid
+        assertEquals(listOf("5554"), PhoneNumbers.parseTypedNumbers("5554"))
+    }
+
+    @Test
+    fun dedupeDoesNotMisreadLocalNumbersStartingWithCallingCode() {
+        // India (10-digit national numbers starting with "91")
+        assertTrue(PhoneNumbers.areSameNumber("9123456789", "+919123456789", "IN"))
+        assertTrue(PhoneNumbers.areSameNumber("9123456789", "919123456789", "IN"))
+        assertTrue(PhoneNumbers.areSameNumber("09123456789", "+91 91234 56789", "IN"))
+
+        // Australia (9-digit national numbers, 04xx local & local starting with "61")
+        assertTrue(PhoneNumbers.areSameNumber("0412345678", "+61412345678", "AU"))
+        assertTrue(PhoneNumbers.areSameNumber("0412345678", "61412345678", "AU"))
+        assertTrue(PhoneNumbers.areSameNumber("612345678", "+61612345678", "AU"))
+
+        // Italy (9- or 10-digit national numbers starting with "39")
+        assertTrue(PhoneNumbers.areSameNumber("3912345678", "+393912345678", "IT"))
+        assertTrue(PhoneNumbers.areSameNumber("3912345678", "393912345678", "IT"))
+        assertTrue(PhoneNumbers.areSameNumber("391234567", "+39391234567", "IT"))
+
+        // Singapore (8-digit national numbers starting with "65")
+        assertTrue(PhoneNumbers.areSameNumber("65123456", "+6565123456", "SG"))
+    }
+
+    @Test
     fun packRecipientsNeverLeavesSemicolonInPhoneNumber() {
         val (names, numbers) = SmsSchedule.packRecipients(
                 listOf(

@@ -89,5 +89,19 @@ class GroupResolverTest {
                 ),
                 res.recipients
         )
+        assertEquals(1, res.invalidCount)
+    }
+
+    @Test fun reportsInvalidCountWhenAllMembersAreInvalidVsGenuinelyEmpty() {
+        group(1, "AllInvalid")
+        member(1, "Bad1", "Call me")
+        member(1, "Bad2", "12")
+        member(1, "Blank", "   ")
+        val invalidRes = resolve(1) as GroupResolution.Empty
+        assertEquals(2, invalidRes.invalidCount)
+
+        group(2, "Empty")
+        val emptyRes = resolve(2) as GroupResolution.Empty
+        assertEquals(0, emptyRes.invalidCount)
     }
 }

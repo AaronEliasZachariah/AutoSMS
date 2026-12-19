@@ -897,23 +897,22 @@ class AddEditScheduleActivity : AppCompatActivity() {
     }
 
     /**
-     * Adds every number typed in the phone field (comma / newline separated; ';' DTMF
-     * extensions are stripped by [PhoneNumbers.sanitize] rather than split into extra recipients).
+     * Adds every number typed in the phone field (comma, semicolon, or newline separated).
+     * Rejects explicit DTMF pause/wait sequences and short split fragments so pasted pause
+     * extensions never turn into bogus short-code recipients.
      * @return false if something typed was invalid (field is left as-is for correction).
      */
     private fun addTypedNumbers(showErrors: Boolean): Boolean {
         val raw = binding.editTextPhoneNumber.text?.toString().orEmpty()
-        val entries = raw.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
-        if (entries.isEmpty()) return true
-        val sanitized = entries.map { it to PhoneNumbers.sanitize(it) }
-        if (sanitized.any { it.second == null }) {
+        val parsed = PhoneNumbers.parseTypedNumbers(raw)
+        if (parsed == null) {
             if (showErrors) {
                 Toast.makeText(this, getString(R.string.please_enter_valid_phone_number), Toast.LENGTH_SHORT).show()
             }
             return false
         }
-        sanitized.forEach { (_, clean) ->
-            val number = clean!!
+        if (parsed.isEmpty()) return true
+        parsed.forEach { number ->
             val key = PhoneNumbers.dedupeKey(number, deviceCountryIso)
             if (recipients.none { PhoneNumbers.dedupeKey(it.number, deviceCountryIso) == key }) {
                 recipients += Recipient(number, number)

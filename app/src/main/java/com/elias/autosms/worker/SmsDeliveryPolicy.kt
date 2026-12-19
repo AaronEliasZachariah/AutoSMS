@@ -221,7 +221,21 @@ object SmsDeliveryPolicy {
 
         if (isRateLimitFailure(failureCodes)) {
             if (attemptIndex >= MAX_RATE_LIMIT_ATTEMPTS) return RetryDecision.GiveUp
-            val remainingMillis = deadlineMillis - nowMillis
+            // Ignore the strict 1-minute exact window here: rate-limit cooldowns come from
+            // app pacing rather than a late alarm.
+            val rateLimitBaseDeadline =
+                    if (missedCutoffMinutes == SmsSchedule.CUTOFF_NO_LIMIT) {
+                        anchorTimeMillis + NO_LIMIT_MAX_RETRY_WINDOW_MS
+                    } else {
+                        anchorTimeMillis + missedCutoffMinutes.coerceAtLeast(1) * 60_000L
+                    }
+            val rateLimitDeadline =
+                    if (nextOccurrenceMillis > 0L) {
+                        minOf(rateLimitBaseDeadline, nextOccurrenceMillis - NEXT_OCCURRENCE_RETRY_BUFFER_MS)
+                    } else {
+                        rateLimitBaseDeadline
+                    }
+            val remainingMillis = rateLimitDeadline - nowMillis
             if (remainingMillis < MIN_RATE_LIMIT_COOLDOWN_MS) return RetryDecision.GiveUp
             val baseDelayMs =
                     RATE_LIMIT_BACKOFF_MS[attemptIndex.coerceAtMost(RATE_LIMIT_BACKOFF_MS.lastIndex)]

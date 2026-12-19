@@ -260,4 +260,17 @@ class PermissionHealthTest {
         val exactIgnoredPre31 = PermissionHealth.evaluate(snapshot(smsGranted = true, exactAlarmsGranted = false, sdkInt = 30))
         assertEquals(CriticalBannerState.NONE, exactIgnoredPre31.criticalBanner)
     }
+
+    @Test
+    fun defaultSmsSimNeedsActionAddsOptionalItemWithoutCriticalBanner() {
+        val report =
+                PermissionHealth.evaluate(
+                        snapshot().copy(defaultSmsSimNeedsAction = true)
+                )
+        assertTrue(report.defaultSmsSimNeedsAction)
+        assertTrue(AppPermission.DEFAULT_SMS_SIM in report.missingOptional)
+        assertFalse(report.isAllHealthy)
+        assertEquals(CriticalBannerState.NONE, report.criticalBanner)
+        assertFalse(report.hasCriticalIssue)
+    }
 }

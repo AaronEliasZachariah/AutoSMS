@@ -2,8 +2,17 @@ package com.elias.autosms.data
 
 /** Outcome of looking up a schedule's group at send time. */
 sealed interface GroupResolution {
-    data class Ready(val groupName: String, val recipients: List<Recipient>) : GroupResolution
-    data class Empty(val groupName: String) : GroupResolution
+    data class Ready(
+            val groupName: String,
+            val recipients: List<Recipient>,
+            val invalidCount: Int = 0
+    ) : GroupResolution
+
+    data class Empty(
+            val groupName: String,
+            val invalidCount: Int = 0
+    ) : GroupResolution
+
     data object Deleted : GroupResolution
 }
 
@@ -22,13 +31,18 @@ object GroupResolver {
     ): GroupResolution {
         val group = findGroup(groupId) ?: return GroupResolution.Deleted
         val seen = HashSet<String>()
+        var invalidCount = 0
         val recipients = findMembers(groupId).mapNotNull { m ->
-            val sanitized = PhoneNumbers.sanitize(m.number) ?: return@mapNotNull null
+            val sanitized = PhoneNumbers.sanitize(m.number)
+            if (sanitized == null) {
+                if (m.number.isNotBlank()) invalidCount++
+                return@mapNotNull null
+            }
             val key = PhoneNumbers.dedupeKey(sanitized, countryIso)
             if (key.isEmpty() || !seen.add(key)) null
             else Recipient(m.name.trim().ifBlank { sanitized }, sanitized)
         }
-        return if (recipients.isEmpty()) GroupResolution.Empty(group.name)
-        else GroupResolution.Ready(group.name, recipients)
+        return if (recipients.isEmpty()) GroupResolution.Empty(group.name, invalidCount = invalidCount)
+        else GroupResolution.Ready(group.name, recipients, invalidCount = invalidCount)
     }
 }

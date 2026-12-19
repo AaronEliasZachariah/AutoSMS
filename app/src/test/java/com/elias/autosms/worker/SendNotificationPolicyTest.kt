@@ -193,7 +193,7 @@ class SendNotificationPolicyTest {
     }
 
     @Test
-    fun planDueNotificationsCapsAtTwentyAndGroupsMultiRecipient() {
+    fun planDueNotificationsPostsNineteenPlusOverflowAndGroupsMultiRecipient() {
         val one = listOf(Recipient("A", "1"))
         val p1 = SendNotificationPolicy.planDueNotifications(one) as DueNotificationPlan.Individual
         assertEquals(1, p1.recipients.size)
@@ -205,13 +205,22 @@ class SendNotificationPolicyTest {
         assertTrue(p20.useNotificationGroup)
 
         val twentyOne = twenty + Recipient("P21", "0400000021")
-        val p21 = SendNotificationPolicy.planDueNotifications(twentyOne) as DueNotificationPlan.SummaryOnly
+        val p21 =
+                SendNotificationPolicy.planDueNotifications(twentyOne)
+                        as DueNotificationPlan.IndividualWithOverflow
+        assertEquals(19, p21.individualRecipients.size)
+        assertEquals(2, p21.overflowRecipients.size)
         assertEquals(21, p21.totalCount)
-        assertEquals("P1, P2, P3 +18", p21.namesSummary)
+        assertEquals("P20, P21", p21.overflowNamesSummary)
 
         val thirtyFive = (1..35).map { Recipient("P$it", "04000000${it.toString().padStart(2, '0')}") }
-        val p35 = SendNotificationPolicy.planDueNotifications(thirtyFive) as DueNotificationPlan.SummaryOnly
+        val p35 =
+                SendNotificationPolicy.planDueNotifications(thirtyFive)
+                        as DueNotificationPlan.IndividualWithOverflow
+        assertEquals(19, p35.individualRecipients.size)
+        assertEquals(16, p35.overflowRecipients.size)
         assertEquals(35, p35.totalCount)
+        assertEquals("P20, P21, P22 +13", p35.overflowNamesSummary)
     }
 
     @Test
@@ -255,6 +264,18 @@ class SendNotificationPolicyTest {
         )
         assertNotEquals(
                 SendNotificationPolicy.PROGRESS_NOTIFICATION_ID,
+                SendNotificationPolicy.SKIPPED_NOTIFICATION_ID
+        )
+        assertNotEquals(
+                SendNotificationPolicy.INVALID_NUMBERS_NOTIFICATION_ID,
+                SendNotificationPolicy.SENT_NOTIFICATION_ID
+        )
+        assertNotEquals(
+                SendNotificationPolicy.INVALID_NUMBERS_NOTIFICATION_ID,
+                SendNotificationPolicy.PROGRESS_NOTIFICATION_ID
+        )
+        assertNotEquals(
+                SendNotificationPolicy.INVALID_NUMBERS_NOTIFICATION_ID,
                 SendNotificationPolicy.SKIPPED_NOTIFICATION_ID
         )
     }

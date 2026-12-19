@@ -78,6 +78,29 @@ object BatchSmsSender {
         return ((totalMs + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
     }
 
+    /**
+     * Splits [pending] into a leading chunk whose total parts fit within [maxParts] and the
+     * remaining recipients. Always takes at least the first recipient so a single oversized
+     * message can still make progress.
+     */
+    fun selectChunk(
+            pending: List<Recipient>,
+            partsFor: (Recipient) -> Int,
+            maxParts: Int = DEFAULT_MAX_PARTS_PER_WINDOW
+    ): Pair<List<Recipient>, List<Recipient>> {
+        if (pending.isEmpty()) return emptyList<Recipient>() to emptyList()
+        val safeMax = maxParts.coerceAtLeast(1)
+        val chunk = ArrayList<Recipient>()
+        var usedParts = 0
+        for (recipient in pending) {
+            val parts = partsFor(recipient).coerceAtLeast(1)
+            if (chunk.isNotEmpty() && usedParts + parts > safeMax) break
+            chunk += recipient
+            usedParts += parts
+        }
+        return chunk to pending.drop(chunk.size)
+    }
+
     /** Classifies the final send state for the multi-recipient progress/completion notice. */
     fun classifySendOutcome(sentCount: Int, failedCount: Int, totalCount: Int): SendProgressOutcome =
             when {
@@ -112,7 +135,8 @@ object BatchSmsSender {
             maxPartsPerWindow: Int = DEFAULT_MAX_PARTS_PER_WINDOW,
             rateLimitWindowMs: Long = DEFAULT_RATE_LIMIT_WINDOW_MS,
             clockMs: () -> Long = { System.currentTimeMillis() },
-            sleepMs: suspend (Long) -> Unit = { delay(it) }
+            sleepMs: suspend (Long) -> Unit = { delay(it) },
+            acquireRateLimit: (suspend (parts: Int) -> Boolean)? = null
     ): BatchSendResult {
         if (pending.isEmpty()) {
             return BatchSendResult(emptyList(), emptyList(), emptyList(), emptyList())
@@ -159,7 +183,13 @@ object BatchSmsSender {
                 val estimatedParts = estimateParts(recipient, message).coerceAtLeast(1)
                 var waitedForRateLimit = false
 
-                if (rateLimitWindowMs > 0L) {
+                if (acquireRateLimit != null) {
+                    waitedForRateLimit = acquireRateLimit(estimatedParts)
+                    if (synchronized(lock) { limitExceeded }) {
+                        abortForRateLimit(index)
+                        break
+                    }
+                } else if (rateLimitWindowMs > 0L) {
                     while (true) {
                         val now = clockMs()
                         while (windowHistory.isNotEmpty() && now - windowHistory.first().first >= rateLimitWindowMs) {
@@ -222,7 +252,7 @@ object BatchSmsSender {
                     tracker.expectedParts = actualParts
                     tracker.handedOff = true
                 }
-                if (rateLimitWindowMs > 0L) {
+                if (acquireRateLimit == null && rateLimitWindowMs > 0L) {
                     windowHistory.addLast(clockMs() to actualParts)
                     usedPartsInWindow += actualParts
                 }
