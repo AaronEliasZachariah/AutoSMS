@@ -65,7 +65,22 @@ class GroupsWalkthroughTest {
     }.toTypedArray()
 
     @get:Rule
-    val grant: GrantPermissionRule = GrantPermissionRule.grant(*permissions)
+    val grant: org.junit.rules.RuleChain = org.junit.rules.RuleChain
+            .outerRule(object : org.junit.rules.ExternalResource() {
+                override fun before() {
+                    // Fixture recipients must never reach a real radio. Skip before granting SMS.
+                    val ctx = instrumentation.targetContext
+                    org.junit.Assume.assumeFalse(ctx.packageManager.hasSystemFeature(
+                            android.content.pm.PackageManager.FEATURE_TELEPHONY))
+                    val db = SmsScheduleDatabase.getDatabase(ctx).openHelper.readableDatabase
+                    for (table in listOf("sms_schedules", "contact_groups")) {
+                        db.query("SELECT 1 FROM $table LIMIT 1").use {
+                            org.junit.Assume.assumeFalse(it.moveToFirst())
+                        }
+                    }
+                }
+            })
+            .around(GrantPermissionRule.grant(*permissions))
 
     private val groupName = "Walk Group"
     private val message = "Hi {name}"
@@ -108,8 +123,6 @@ class GroupsWalkthroughTest {
 
     @Before
     fun setUp() {
-        // Start clean in case an earlier run left the group behind.
-        SmsScheduleDatabase.getDatabase(instrumentation.targetContext).clearAllTables()
         // Pre-clear the launch-time system prompts so no dialog sits over the walkthrough:
         // "Alarms & reminders" (denied by default on API 34 for new installs) and the
         // battery-optimisation tip. Both are also dismissed below if they still appear.
@@ -120,7 +133,14 @@ class GroupsWalkthroughTest {
     @After
     fun tearDown() {
         scenario?.close()
-        SmsScheduleDatabase.getDatabase(instrumentation.targetContext).clearAllTables()
+        val ctx = instrumentation.targetContext
+        val repo = com.elias.autosms.repository.SmsScheduleRepository(ctx)
+        val groups = SmsScheduleDatabase.getDatabase(ctx).groupDao()
+        runBlocking {
+            repo.getEnabledSchedules().filter { it.message == message && it.groupId != null }
+                    .forEach { repo.delete(it) }
+            groups.getGroupsWithCount().filter { it.name == groupName }.forEach { groups.deleteGroup(it.id) }
+        }
         shell("cmd deviceidle whitelist -$pkg")
     }
 
@@ -167,15 +187,23 @@ class GroupsWalkthroughTest {
         hideKeyboard()
         pause()
 
-        setTimeOneMinuteAhead()
+        setFutureTime()
         pause()
 
-        scrollAndClick(R.id.buttonSave)
+        bringIntoView(R.id.buttonSave)
+        val editor = checkNotNull(resumedActivity())
+        instrumentation.runOnMainSync {
+            val save = editor.findViewById<View>(R.id.buttonSave)
+            save.performClick()
+            save.performClick()
+        }
         pause()
 
         // Schedule list shows the group chip.
         eventually { onView(allOf(withId(R.id.chipGroup), withText(groupName))).check(matches(isDisplayed())) }
         onView(withText(message)).check(matches(isDisplayed()))
+        val dao = SmsScheduleDatabase.getDatabase(instrumentation.targetContext).smsScheduleDao()
+        assertEquals("two rapid saves must create one row", 1, runBlocking { dao.getEnabledSchedules().size })
         pause()
 
         // Open Groups from main menu and delete the group.
@@ -208,12 +236,12 @@ class GroupsWalkthroughTest {
     }
 
     /**
-     * Opens the real Material time picker, sets now + ~1 minute through its public API
+     * Opens the real Material time picker, sets now + 2 hours through its public API
      * (setHour/setMinute, independent of the picker's internal layout and clock/keyboard
      * mode), then confirms with its OK button. Verifies the screen shows the chosen time.
      */
-    private fun setTimeOneMinuteAhead() {
-        val target = Calendar.getInstance().apply { add(Calendar.SECOND, 75) }
+    private fun setFutureTime() {
+        val target = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 2) }
         val h24 = target.get(Calendar.HOUR_OF_DAY)
         val minute = target.get(Calendar.MINUTE)
 
@@ -246,8 +274,7 @@ class GroupsWalkthroughTest {
         }
         instrumentation.waitForIdleSync()
 
-        val h12 = if (h24 % 12 == 0) 12 else h24 % 12
-        val expected = "%d:%02d %s".format(h12, minute, if (h24 < 12) "AM" else "PM")
+        val expected = android.text.format.DateFormat.getTimeFormat(activity).format(target.time)
         eventually {
             var shown = ""
             instrumentation.runOnMainSync {
