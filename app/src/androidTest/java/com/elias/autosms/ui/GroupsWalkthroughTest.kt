@@ -27,7 +27,6 @@ import androidx.test.espresso.matcher.ViewMatchers.withText
 import org.hamcrest.Matchers.not
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.rule.GrantPermissionRule
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
@@ -49,23 +48,30 @@ import java.util.Calendar
 import com.google.android.material.R as MR
 
 /**
- * Walks the inline Groups feature end to end on a real UI: Main -> Add schedule -> verify
- * "Choose group" is disabled with no groups -> "Create group" sheet -> add two members ->
- * save -> group auto-selected -> save schedule -> list shows the group chip -> open Edit ->
- * delete group -> group list empty. Pauses between steps keep a recorded video watchable.
+ * Walks the Groups feature end to end on a real UI: Main -> Add schedule -> verify
+ * "Choose group" is disabled with no groups -> tap "Create a group" link -> GroupsActivity ->
+ * New group sheet -> add two members -> save -> return to schedule with group auto-selected ->
+ * save schedule -> list shows the group chip -> open Groups from menu -> delete group -> empty.
  */
 @RunWith(AndroidJUnit4::class)
 class GroupsWalkthroughTest {
 
-    // Only permissions the app declares in its manifest can be granted (READ_CONTACTS is
-    // deliberately not declared: the contact picker uses ACTION_PICK).
-    private val permissions = buildList {
-        add(Manifest.permission.SEND_SMS)
-        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-    }.toTypedArray()
-
+    // Use reminder mode so fixture numbers can never reach a radio. Check before
+    // @Before and @After run, including on phones with existing schedules.
     @get:Rule
-    val grant: GrantPermissionRule = GrantPermissionRule.grant(*permissions)
+    val emptyReminderInstall = object : org.junit.rules.ExternalResource() {
+        override fun before() {
+            val ctx = instrumentation.targetContext
+            org.junit.Assume.assumeFalse(ctx.checkSelfPermission(Manifest.permission.SEND_SMS) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED)
+            val db = SmsScheduleDatabase.getDatabase(ctx).openHelper.readableDatabase
+            for (table in listOf("sms_schedules", "contact_groups")) {
+                db.query("SELECT 1 FROM $table LIMIT 1").use {
+                    org.junit.Assume.assumeFalse(it.moveToFirst())
+                }
+            }
+        }
+    }
 
     private val groupName = "Walk Group"
     private val message = "Hi {name}"
@@ -108,11 +114,10 @@ class GroupsWalkthroughTest {
 
     @Before
     fun setUp() {
-        // Start clean in case an earlier run left the group behind.
-        SmsScheduleDatabase.getDatabase(instrumentation.targetContext).clearAllTables()
         // Pre-clear the launch-time system prompts so no dialog sits over the walkthrough:
         // "Alarms & reminders" (denied by default on API 34 for new installs) and the
         // battery-optimisation tip. Both are also dismissed below if they still appear.
+        if (Build.VERSION.SDK_INT >= 33) shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
         if (Build.VERSION.SDK_INT >= 31) shell("appops set $pkg SCHEDULE_EXACT_ALARM allow")
         shell("cmd deviceidle whitelist +$pkg")
     }
@@ -120,7 +125,14 @@ class GroupsWalkthroughTest {
     @After
     fun tearDown() {
         scenario?.close()
-        SmsScheduleDatabase.getDatabase(instrumentation.targetContext).clearAllTables()
+        val ctx = instrumentation.targetContext
+        val repo = com.elias.autosms.repository.SmsScheduleRepository(ctx)
+        val groups = SmsScheduleDatabase.getDatabase(ctx).groupDao()
+        runBlocking {
+            repo.getEnabledSchedules().filter { it.message == message && it.groupId != null }
+                    .forEach { repo.delete(it) }
+            groups.getGroupsWithCount().filter { it.name == groupName }.forEach { groups.deleteGroup(it.id) }
+        }
         shell("cmd deviceidle whitelist -$pkg")
     }
 
@@ -130,16 +142,16 @@ class GroupsWalkthroughTest {
         pause()
         dismissStartupPrompts()
 
-        // New schedule -> verify "Choose group" is disabled when no groups exist.
+        // New schedule -> verify "Choose group" is disabled with the small link shown.
         eventually { onView(withId(R.id.fabAdd)).check(matches(isDisplayed())) }
         onView(withId(R.id.fabAdd)).perform(click())
         pause()
-        eventually { onView(withId(R.id.buttonCreateFirstGroup)).check(matches(isDisplayed())) }
+        eventually { onView(withId(R.id.buttonCreateGroupLink)).check(matches(isDisplayed())) }
         onView(withId(R.id.buttonSendGroup)).check(matches(not(isEnabled())))
         pause()
 
-        // Create group inline via the bottom sheet.
-        scrollAndClick(R.id.buttonCreateFirstGroup)
+        // Tap "Create a group" -> opens GroupsActivity -> create group via editor sheet.
+        scrollAndClick(R.id.buttonCreateGroupLink)
         pause()
         onView(withId(R.id.editSheetGroupName)).inRoot(isDialog()).perform(replaceText(groupName), closeSoftKeyboard())
         pause()
@@ -157,7 +169,7 @@ class GroupsWalkthroughTest {
         onView(withId(R.id.buttonSheetSave)).inRoot(isDialog()).perform(click())
         pause()
 
-        // Group is auto-selected and "Choose group" is now enabled.
+        // Return to Add/Edit schedule; newly created group is auto-selected.
         eventually { onView(withId(R.id.textSelectedGroupName)).check(matches(withText(groupName))) }
         onView(withId(R.id.buttonSendGroup)).check(matches(isEnabled()))
         pause()
@@ -167,24 +179,34 @@ class GroupsWalkthroughTest {
         hideKeyboard()
         pause()
 
-        setTimeOneMinuteAhead()
+        setFutureTime()
         pause()
 
-        scrollAndClick(R.id.buttonSave)
+        bringIntoView(R.id.buttonSave)
+        val editor = checkNotNull(resumedActivity())
+        instrumentation.runOnMainSync {
+            val save = editor.findViewById<View>(R.id.buttonSave)
+            save.performClick()
+            save.performClick()
+        }
+        pause()
+
+        // A double tap opens just one first-save disclosure. Keep SMS access off.
+        onView(withId(R.id.btnNotNow)).perform(click())
         pause()
 
         // Schedule list shows the group chip.
         eventually { onView(allOf(withId(R.id.chipGroup), withText(groupName))).check(matches(isDisplayed())) }
         onView(withText(message)).check(matches(isDisplayed()))
+        val dao = SmsScheduleDatabase.getDatabase(instrumentation.targetContext).smsScheduleDao()
+        assertEquals("two rapid saves must create one row", 1, runBlocking { dao.getEnabledSchedules().size })
         pause()
 
-        // Open the schedule editor and delete the group inline.
-        onView(withId(R.id.buttonEdit)).perform(click())
+        // Open Groups from main menu and delete the group.
+        onView(withId(R.id.action_groups)).perform(click())
         pause()
-        scrollAndClick(R.id.buttonEditGroup)
-        pause()
-        eventually { onView(withId(R.id.buttonSheetDelete)).inRoot(isDialog()).check(matches(isDisplayed())) }
-        onView(withId(R.id.buttonSheetDelete)).inRoot(isDialog()).perform(click())
+        eventually { onView(withId(R.id.buttonDelete)).check(matches(isDisplayed())) }
+        onView(withId(R.id.buttonDelete)).perform(click())
         pause()
         eventually { onView(withText(R.string.delete_button)).inRoot(isDialog()).check(matches(isDisplayed())) }
         onView(withText(R.string.delete_button)).inRoot(isDialog()).perform(click())
@@ -192,8 +214,7 @@ class GroupsWalkthroughTest {
         val toastSeen = device.wait(Until.hasObject(By.text("Group deleted")), 3000) == true
         Log.i(TAG, "'Group deleted' toast seen: $toastSeen")
         pause()
-        eventually { onView(withId(R.id.buttonCreateFirstGroup)).check(matches(isDisplayed())) }
-        onView(withId(R.id.buttonSendGroup)).check(matches(not(isEnabled())))
+        eventually { onView(withId(R.id.emptyView)).check(matches(isDisplayed())) }
         val left = runBlocking {
             SmsScheduleDatabase.getDatabase(instrumentation.targetContext).groupDao().getGroupsWithCount()
         }
@@ -201,22 +222,19 @@ class GroupsWalkthroughTest {
         pause()
     }
 
-    /** Dismiss the exact-alarm explainer / battery tip ("Later") if either is still shown. */
     private fun dismissStartupPrompts() {
-        repeat(2) {
-            if (attempt { onView(withText(R.string.later)).inRoot(isDialog()).perform(click()) }) pause()
+        if (resumedActivity() is PermissionDisclosureActivity) {
+            onView(withId(R.id.btnNotNow)).perform(click())
+            pause()
         }
-        // With SEND_SMS pre-granted the disclosure is skipped; pass it if it shows anyway.
-        if (attempt { onView(withText(R.string.disclosure_continue)).perform(scrollTo(), click()) }) pause()
     }
 
     /**
-     * Opens the real Material time picker, sets now + ~1 minute through its public API
-     * (setHour/setMinute, independent of the picker's internal layout and clock/keyboard
-     * mode), then confirms with its OK button. Verifies the screen shows the chosen time.
+     * Opens the real Material time picker, sets now + 2 hours through its public API
+     * and selects the period on a 12-hour clock. Confirm with OK and check the local label.
      */
-    private fun setTimeOneMinuteAhead() {
-        val target = Calendar.getInstance().apply { add(Calendar.SECOND, 75) }
+    private fun setFutureTime() {
+        val target = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 2) }
         val h24 = target.get(Calendar.HOUR_OF_DAY)
         val minute = target.get(Calendar.MINUTE)
 
@@ -232,9 +250,17 @@ class GroupsWalkthroughTest {
             }
             checkNotNull(picker) { "time picker not shown" }
         }
+        val use24Hour = android.text.format.DateFormat.is24HourFormat(activity)
         instrumentation.runOnMainSync {
-            picker!!.setHour(h24)
+            picker!!.setHour(if (use24Hour) h24 else h24 % 12)
             picker!!.setMinute(minute)
+        }
+        // MaterialTimePicker.setHour preserves the active period on a 12-hour clock.
+        // Tap AM/PM as a person would, including when the target crosses midnight.
+        if (!use24Hour) {
+            val period = if (h24 < 12) MR.id.material_clock_period_am_button
+                         else MR.id.material_clock_period_pm_button
+            onView(withId(period)).inRoot(isDialog()).perform(click())
         }
         pause()
         onView(withText(MR.string.mtrl_timepicker_confirm)).inRoot(isDialog()).perform(click())
@@ -249,8 +275,7 @@ class GroupsWalkthroughTest {
         }
         instrumentation.waitForIdleSync()
 
-        val h12 = if (h24 % 12 == 0) 12 else h24 % 12
-        val expected = "%d:%02d %s".format(h12, minute, if (h24 < 12) "AM" else "PM")
+        val expected = android.text.format.DateFormat.getTimeFormat(activity).format(target.time)
         eventually {
             var shown = ""
             instrumentation.runOnMainSync {

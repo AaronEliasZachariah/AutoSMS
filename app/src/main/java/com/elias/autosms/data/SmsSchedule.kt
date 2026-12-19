@@ -32,8 +32,18 @@ data class SmsSchedule(
         val notifyOnSend: Boolean = false,
         // When set, recipients come from this contact group, resolved at send time.
         // contactName then holds a snapshot of the group name and phoneNumber is empty.
-        val groupId: Long? = null
+        val groupId: Long? = null,
+        // Gregorian YYYYMMDD, independent of the zone where this row is read.
+        val startDay: Int? = null
 ) : Parcelable {
+
+    fun localStartDate(): Long {
+        val day = startDay ?: return startDate
+        return java.util.GregorianCalendar().apply {
+            clear()
+            set(day / 10000, day / 100 % 100 - 1, day % 100)
+        }.timeInMillis
+    }
 
     /** Each recipient as (displayName, phoneNumber). Every one is sent an individual SMS. */
     fun recipients(): List<Recipient> {
@@ -79,6 +89,20 @@ data class SmsSchedule(
     }
 
     companion object {
+        fun wallDay(millis: Long): Int = java.util.GregorianCalendar().run {
+            timeInMillis = millis
+            get(java.util.Calendar.YEAR) * 10000 + (get(java.util.Calendar.MONTH) + 1) * 100 +
+                    get(java.util.Calendar.DAY_OF_MONTH)
+        }
+
+        fun testInOneMinute(number: String, text: String, now: Long): SmsSchedule {
+            val at = java.util.Calendar.getInstance().apply { timeInMillis = now + 60_000L }
+            return SmsSchedule(contactName = number, phoneNumber = number, message = text,
+                    hour = at.get(java.util.Calendar.HOUR_OF_DAY), minute = at.get(java.util.Calendar.MINUTE),
+                    startDate = at.timeInMillis, createdAt = now, notifyOnSend = true,
+                    sendIfMissed = false, missedCutoffMinutes = 15)
+        }
+
 
         const val FREQUENCY_HOURLY = "Hourly"
         const val FREQUENCY_DAILY = "Daily"
@@ -99,7 +123,9 @@ data class SmsSchedule(
             val names = list.joinToString(RECIPIENT_SEPARATOR) {
                 it.name.replace(RECIPIENT_SEPARATOR, ",").trim()
             }
-            val numbers = list.joinToString(RECIPIENT_SEPARATOR) { it.number.trim() }
+            val numbers = list.joinToString(RECIPIENT_SEPARATOR) {
+                PhoneNumbers.sanitizeForStorage(it.number)
+            }
             return names to numbers
         }
     }

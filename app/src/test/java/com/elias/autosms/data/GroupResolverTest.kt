@@ -10,8 +10,13 @@ class GroupResolverTest {
     private val groups = mutableMapOf<Long, ContactGroup>()
     private val members = mutableListOf<GroupMember>()
 
-    private fun resolve(id: Long) = runBlocking {
-        GroupResolver.resolve(id, { groups[it] }, { gid -> members.filter { it.groupId == gid } })
+    private fun resolve(id: Long, countryIso: String? = null) = runBlocking {
+        GroupResolver.resolve(
+                id,
+                { groups[it] },
+                { gid -> members.filter { it.groupId == gid } },
+                countryIso = countryIso
+        )
     }
 
     private fun group(id: Long, name: String) { groups[id] = ContactGroup(id, name, 0xFF1E88E5.toInt()) }
@@ -31,7 +36,7 @@ class GroupResolverTest {
         member(1, "Cy", "0400 000 003")
         val second = resolve(1) as GroupResolution.Ready
         assertEquals(listOf("Ann Lee", "Cy"), second.recipients.map { it.name })
-        assertEquals(listOf("0400 000 001", "0400 000 003"), second.recipients.map { it.number })
+        assertEquals(listOf("0400000001", "0400000003"), second.recipients.map { it.number })
     }
 
     @Test fun onlyTheSchedulesGroupIsUsed() {
@@ -64,8 +69,39 @@ class GroupResolverTest {
         member(1, "Ann (work)", "0400000001")
         member(1, "", "0400 000 009")
         val r = (resolve(1) as GroupResolution.Ready).recipients
-        assertEquals(listOf(Recipient("Ann", "0400 000 001"), Recipient("0400 000 009", "0400 000 009")), r)
+        assertEquals(listOf(Recipient("Ann", "0400000001"), Recipient("0400000009", "0400000009")), r)
         // a number-only member gets no first name for {name}
         assertEquals("Hi", MergeTags.apply("Hi {name}", r[1].name))
+    }
+
+    @Test fun sanitisesBidiAndDtmfAndDedupesLocalVsInternational() {
+        group(1, "AU Team")
+        member(1, "Alice", "\u202A0412\u00A0345\u00A0678;123\u202C")
+        member(1, "Alice (mobile)", "+61 412-345-678")
+        member(1, "Invalid", "Call me")
+        member(1, "Bob", "+61 400 111 222,99")
+
+        val res = resolve(1, countryIso = "AU") as GroupResolution.Ready
+        assertEquals(
+                listOf(
+                        Recipient("Alice", "0412345678"),
+                        Recipient("Bob", "+61400111222")
+                ),
+                res.recipients
+        )
+        assertEquals(1, res.invalidCount)
+    }
+
+    @Test fun reportsInvalidCountWhenAllMembersAreInvalidVsGenuinelyEmpty() {
+        group(1, "AllInvalid")
+        member(1, "Bad1", "Call me")
+        member(1, "Bad2", "12")
+        member(1, "Blank", "   ")
+        val invalidRes = resolve(1) as GroupResolution.Empty
+        assertEquals(2, invalidRes.invalidCount)
+
+        group(2, "Empty")
+        val emptyRes = resolve(2) as GroupResolution.Empty
+        assertEquals(0, emptyRes.invalidCount)
     }
 }

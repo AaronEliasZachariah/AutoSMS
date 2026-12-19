@@ -35,10 +35,6 @@
              draws under them. Each activity then applies window insets via
              ViewCompat.setOnApplyWindowInsetsListener (already present on
              every screen we ship). -->
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">true</item>
     </style>
 
     <style name="Theme.AutoSMS.NoActionBar" parent="Theme.AutoSMS">
@@ -81,7 +77,7 @@
     </style>
 
     <style name="Theme.App.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">?attr/colorPrimaryContainer</item>
+        <item name="windowSplashScreenBackground">@color/md_primary_container</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_autosms_round</item>
         <item name="postSplashScreenTheme">@style/Theme.AutoSMS.NoActionBar</item>
     </style>

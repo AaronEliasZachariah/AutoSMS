@@ -1,7 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/textMonth"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="12dp"
+        android:textAppearance="?attr/textAppearanceTitleMedium"
+        android:visibility="gone" />
+
+<com.google.android.material.card.MaterialCardView
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_margin="4dp"
@@ -40,6 +53,7 @@
 
                 <TextView
                     android:id="@+id/textPhoneNumber"
+                    android:textDirection="ltr"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textSize="14sp"
@@ -62,22 +76,22 @@
 
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/textTime"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:textColor="?attr/colorPrimary"
-                android:layout_marginEnd="8dp"
-                tools:text="9:00 AM" />
-
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/switchEnabled"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
 
         </LinearLayout>
+
+            <TextView
+                android:id="@+id/textTime"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorPrimary"
+                android:layout_marginEnd="8dp"
+                tools:text="Next: Mon 21 Dec, 9:00 AM" />
 
         <TextView
             android:id="@+id/textMessage"
@@ -132,7 +146,7 @@
                 android:id="@+id/buttonEdit"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Edit"
+                android:text="@string/edit_schedule_action"
                 android:layout_marginEnd="8dp"
                 style="@style/Widget.Material3.Button.TextButton" />
 
@@ -140,7 +154,7 @@
                 android:id="@+id/buttonDelete"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Delete"
+                android:text="@string/delete_button"
                 android:textColor="?attr/colorError"
                 style="@style/Widget.Material3.Button.TextButton" />
 
@@ -149,3 +163,4 @@
     </LinearLayout>
 
 </com.google.android.material.card.MaterialCardView>
+</LinearLayout>

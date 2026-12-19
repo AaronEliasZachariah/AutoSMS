@@ -7,6 +7,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.elias.autosms.R
+import com.elias.autosms.utils.ScheduleRow
 import android.content.res.ColorStateList
 import com.elias.autosms.data.GroupColours
 import com.elias.autosms.data.GroupWithCount
@@ -15,17 +16,17 @@ import com.google.android.material.color.MaterialColors
 import com.elias.autosms.databinding.ItemSmsScheduleBinding
 
 class SmsScheduleAdapter(
-        private val onToggleClick: (SmsSchedule) -> Unit,
+        private val onToggleClick: (SmsSchedule, Boolean) -> Unit,
         private val onEditClick: (SmsSchedule) -> Unit,
         private val onDeleteClick: (SmsSchedule) -> Unit
-) : ListAdapter<SmsSchedule, SmsScheduleAdapter.SmsScheduleViewHolder>(DiffCallback) {
+) : ListAdapter<ScheduleRow, SmsScheduleAdapter.SmsScheduleViewHolder>(DiffCallback) {
 
-    object DiffCallback : DiffUtil.ItemCallback<SmsSchedule>() {
-        override fun areItemsTheSame(oldItem: SmsSchedule, newItem: SmsSchedule): Boolean {
-            return oldItem.id == newItem.id
+    object DiffCallback : DiffUtil.ItemCallback<ScheduleRow>() {
+        override fun areItemsTheSame(oldItem: ScheduleRow, newItem: ScheduleRow): Boolean {
+            return oldItem.schedule.id == newItem.schedule.id
         }
 
-        override fun areContentsTheSame(oldItem: SmsSchedule, newItem: SmsSchedule): Boolean {
+        override fun areContentsTheSame(oldItem: ScheduleRow, newItem: ScheduleRow): Boolean {
             return oldItem == newItem
         }
     }
@@ -43,13 +44,17 @@ class SmsScheduleAdapter(
             RecyclerView.ViewHolder(binding.root) {
 
         fun bind(
-                schedule: SmsSchedule,
+                row: ScheduleRow,
                 group: GroupWithCount?,
-                onToggleClick: (SmsSchedule) -> Unit,
+                onToggleClick: (SmsSchedule, Boolean) -> Unit,
                 onEditClick: (SmsSchedule) -> Unit,
                 onDeleteClick: (SmsSchedule) -> Unit
         ) {
+            val schedule = row.schedule
             binding.apply {
+                textMonth.text = row.heading
+                textMonth.visibility = if (row.heading == null) View.GONE else View.VISIBLE
+                androidx.core.view.ViewCompat.setAccessibilityHeading(textMonth, true)
                 val ctx = binding.root.context
                 if (schedule.groupId == null) {
                     textContactName.text = schedule.recipientSummary()
@@ -59,7 +64,7 @@ class SmsScheduleAdapter(
                     chipGroup.visibility = View.VISIBLE
                     if (group != null) {
                         textContactName.text = group.name
-                        textPhoneNumber.text = ctx.getString(R.string.schedule_group_people, group.memberCount)
+                        textPhoneNumber.text = ctx.resources.getQuantityString(R.plurals.group_member_count, group.memberCount, group.memberCount)
                         val bg = group.colour
                         chipGroup.text = group.name
                         chipGroup.chipBackgroundColor = ColorStateList.valueOf(bg)
@@ -75,7 +80,10 @@ class SmsScheduleAdapter(
                     }
                 }
                 textMessage.text = schedule.message
-                textTime.text = schedule.getFormattedTime()
+                textTime.text = row.label
+                switchEnabled.contentDescription = ctx.getString(R.string.switch_for, textContactName.text, textTime.text)
+                buttonEdit.contentDescription = ctx.getString(R.string.edit_for, textContactName.text)
+                buttonDelete.contentDescription = ctx.getString(R.string.delete_for, textContactName.text)
 
                 // Remove previous listener to prevent memory leaks
                 switchEnabled.setOnCheckedChangeListener(null)
@@ -89,7 +97,7 @@ class SmsScheduleAdapter(
                 textTime.alpha = alpha
 
                 // Set listeners after setting the checked state to prevent unwanted callbacks
-                switchEnabled.setOnCheckedChangeListener { _, _ -> onToggleClick(schedule) }
+                switchEnabled.setOnCheckedChangeListener { _, checked -> onToggleClick(schedule, checked) }
 
                 buttonEdit.setOnClickListener { onEditClick(schedule) }
 
@@ -101,16 +109,16 @@ class SmsScheduleAdapter(
                 if (schedule.isRecurring) {
                     iconRecurring.visibility = android.view.View.VISIBLE
                     // use string resources so "Every X Days" / "One Time" can be localized.
-                    val frequencyText =
-                            if (schedule.frequency == SmsSchedule.FREQUENCY_CUSTOM) {
-                                binding.root.context.getString(
-                                        R.string.every_format,
-                                        schedule.period,
-                                        schedule.periodUnit
-                                )
-                            } else {
-                                schedule.frequency
-                            }
+                    val frequencyText = if (schedule.frequency == SmsSchedule.FREQUENCY_CUSTOM) {
+                        val unit = if (schedule.periodUnit == SmsSchedule.UNIT_HOURS)
+                            R.plurals.every_hours else R.plurals.every_days
+                        ctx.resources.getQuantityString(unit, schedule.period, schedule.period)
+                    } else {
+                        val index = listOf(SmsSchedule.FREQUENCY_HOURLY, SmsSchedule.FREQUENCY_DAILY,
+                                SmsSchedule.FREQUENCY_WEEKLY, SmsSchedule.FREQUENCY_MONTHLY,
+                                SmsSchedule.FREQUENCY_YEARLY).indexOf(schedule.frequency)
+                        ctx.resources.getStringArray(R.array.frequency_options).getOrNull(index) ?: schedule.frequency
+                    }
                     textFrequency.text = frequencyText
                 } else {
                     iconRecurring.visibility = android.view.View.GONE
@@ -135,7 +143,7 @@ class SmsScheduleAdapter(
 
     override fun onBindViewHolder(holder: SmsScheduleViewHolder, position: Int) {
         val item = getItem(position)
-        holder.bind(item, item.groupId?.let { groups[it] }, onToggleClick, onEditClick, onDeleteClick)
+        holder.bind(item, item.schedule.groupId?.let { groups[it] }, onToggleClick, onEditClick, onDeleteClick)
     }
 
     override fun onViewRecycled(holder: SmsScheduleViewHolder) {

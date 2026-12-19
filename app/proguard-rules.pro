@@ -2,10 +2,6 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# ---- Room ----
-# Generated DAO impls reference our entities by name; without this, R8 can
-# strip fields and Room runtime fails with "missing column".
+# Conservative protection for Parcelable and Room models for 1.9.3.
+# Room supplies consumer rules and generated DAO code references fields directly.
 -keep class com.elias.autosms.data.** { *; }
-
-# ---- Our Parcelable data classes (passed via Intent extras) ----
--keep class com.elias.autosms.data.SmsSchedule { *; }

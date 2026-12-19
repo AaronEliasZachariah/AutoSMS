@@ -1,12 +1,8 @@
 package com.elias.autosms.ui
 
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -16,6 +12,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.elias.autosms.R
 import com.elias.autosms.databinding.ActivityPermissionDisclosureBinding
 import com.elias.autosms.utils.AppPrefs
+import com.elias.autosms.utils.SettingsIntents
 import com.elias.autosms.utils.SmsPermission
 
 /**
@@ -27,9 +24,17 @@ class PermissionDisclosureActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPermissionDisclosureBinding
 
+    private var rationaleBefore = false
+
     private val requestSms =
             registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 AppPrefs.setSmsPermissionAsked(this)
+                if (granted) {
+                    AppPrefs.clearSmsPermissionDenied(this)
+                } else {
+                    AppPrefs.recordSmsRefusal(this, rationaleBefore,
+                        ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.SEND_SMS))
+                }
                 finishWith(granted)
             }
 
@@ -52,10 +57,6 @@ class PermissionDisclosureActivity : AppCompatActivity() {
         binding.btnContinue.setOnClickListener { onContinue() }
         binding.btnNotNow.setOnClickListener { finishWith(false) }
 
-        // Predictive back: treat back the same as "Not now".
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = finishWith(false)
-        })
     }
 
     override fun onResume() {
@@ -69,18 +70,8 @@ class PermissionDisclosureActivity : AppCompatActivity() {
             finishWith(true)
             return
         }
-        val permanentlyDenied = AppPrefs.wasSmsPermissionAsked(this) &&
-                !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.SEND_SMS)
-        if (permanentlyDenied) {
-            // The system won't show the dialog again; send the user to App info instead.
-            Toast.makeText(this, R.string.disclosure_open_settings_hint, Toast.LENGTH_LONG).show()
-            startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                            .setData(Uri.fromParts("package", packageName, null))
-            )
-        } else {
-            requestSms.launch(Manifest.permission.SEND_SMS)
-        }
+        rationaleBefore = ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.SEND_SMS)
+        requestSms.launch(Manifest.permission.SEND_SMS)
     }
 
     private fun finishWith(granted: Boolean) {

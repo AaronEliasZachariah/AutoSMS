@@ -24,3 +24,8 @@ keystore/
 /app/google-services.json
 
 .claude/
+.kotlin/
+secure/
+*.jks
+*.keystore
+keystore.properties

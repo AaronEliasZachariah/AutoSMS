@@ -1,13 +1,10 @@
 package com.elias.autosms.ui
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.util.Log
 import android.widget.RadioGroup
 import android.widget.Toast
@@ -16,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -23,12 +21,19 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.elias.autosms.R
+import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsScheduleDatabase
 import com.elias.autosms.databinding.ActivityMainBinding
 import com.elias.autosms.repository.SmsScheduleRepository
 import com.elias.autosms.ui.adapter.SmsScheduleAdapter
 import com.elias.autosms.utils.AppPrefs
+import com.elias.autosms.utils.CriticalBannerState
+import com.elias.autosms.utils.OemGuideStrings
+import com.elias.autosms.utils.OemPermissionGuide
+import com.elias.autosms.utils.PermissionHealth
 import com.elias.autosms.utils.ReviewPrompter
+import com.elias.autosms.utils.SmsScheduleManager
+import com.elias.autosms.utils.SettingsIntents
 import com.elias.autosms.utils.SmsPermission
 import com.elias.autosms.viewmodel.MainViewModel
 import com.elias.autosms.viewmodel.MainViewModelFactory
@@ -42,21 +47,33 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var viewModel: MainViewModel
     private lateinit var adapter: SmsScheduleAdapter
-    private var isReady = false
+
+    private var bannerDismissedUntilLeave = false
+    private var openDialog: android.app.Dialog? = null
+    private var disclosureOpen = false
 
     companion object {
-        // Per-process guards so these system prompts don't reappear on every rotation/launch.
-        private var exactAlarmPromptShownThisProcess = false
+        const val EXTRA_OPEN_PERMISSION_GUIDE = "open_permission_guide"
+        const val EXTRA_OPEN_REMINDER_LIST = "open_reminder_list"
+        const val EXTRA_REMINDER_TITLE = "reminder_title"
+        const val EXTRA_REMINDER_MESSAGE = "reminder_message"
+        const val EXTRA_REMINDER_IS_GROUP = "reminder_is_group"
+        const val EXTRA_REMINDER_RECIPIENTS = "reminder_recipients"
+        // Per-process guard so the notification prompt doesn't reappear on every rotation/launch.
         private var notificationPromptShownThisProcess = false
     }
 
     // Disclosure screen -> system SEND_SMS dialog. RESULT_OK means granted.
     private val disclosureLauncher =
             registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-                updateReminderModeBanner()
+                disclosureOpen = false
+            updateReminderModeBanner()
                 if (result.resultCode == RESULT_OK && SmsPermission.isGranted(this)) {
                     Toast.makeText(this, getString(R.string.permissions_granted), Toast.LENGTH_SHORT).show()
-                    checkSpecialPermissions()
+                    requestNotificationPermissionIfNeeded()
+                } else if (!SmsPermission.isGranted(this) && AppPrefs.denialCount(this) > 0) {
+                    // User hit a denial / restricted-settings block on first launch: guide them right away.
+                    SmsPermissionGuideSheet.show(supportFragmentManager)
                 } else {
                     // Reminder mode: the tap-to-send notification needs POST_NOTIFICATIONS on 13+.
                     requestNotificationPermissionIfNeeded()
@@ -64,7 +81,7 @@ class MainActivity : AppCompatActivity() {
             }
 
     private val notificationPermissionLauncher =
-            registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) { updateReminderModeBanner() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
@@ -106,19 +123,84 @@ class MainActivity : AppCompatActivity() {
         setupFab()
         setupReminderModeBanner()
         setupSortButton()
-        if (savedInstanceState == null) checkPermissions()
+        setupPermissionGuideResultListener()
+        val openedGuideFromIntent = handleGuideIntent(intent)
+        val openedReminderFromIntent = handleReminderIntent(intent)
+        if (savedInstanceState == null && !openedGuideFromIntent && !openedReminderFromIntent) {
+            checkPermissions()
+        }
         observeSchedules()
         restoreAlarmsIfNeeded()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleGuideIntent(intent)
+        handleReminderIntent(intent)
+    }
+
+    // The time-zone broadcast can arrive before BootReceiver has stored the new
+    // alarm. Refresh again after the actual alarm changes, coalescing a batch.
+    private val refreshCards = Runnable { viewModel.updateSortedList() }
+    private val alarmChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key.startsWith("alarm_") || key.startsWith("confirmed_")) {
+            binding.root.removeCallbacks(refreshCards)
+            binding.root.postDelayed(refreshCards, 100L)
+        }
+    }
+    private val clockFormatChanged = object : android.database.ContentObserver(
+            android.os.Handler(android.os.Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = viewModel.updateSortedList()
+    }
+
+    private val clockChanged = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            viewModel.updateSortedList()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        getSharedPreferences(SmsScheduleManager.ALARM_PREFS, MODE_PRIVATE)
+                .registerOnSharedPreferenceChangeListener(alarmChanged)
+        contentResolver.registerContentObserver(
+                android.provider.Settings.System.getUriFor(android.provider.Settings.System.TIME_12_24),
+                false, clockFormatChanged)
+        ContextCompat.registerReceiver(this, clockChanged, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
     override fun onResume() {
         super.onResume()
+        viewModel.updateSortedList()
         updateReminderModeBanner()
-        // "A quick favour" review card after the 3rd successful automated send.
-        ReviewPrompter.maybeShow(this)
+        if (disclosureOpen || supportFragmentManager.findFragmentByTag(SmsPermissionGuideSheet.TAG) != null) return
+        // One-time explained battery-exemption prompt only after the first schedule is created.
+        if (!maybeShowPostFirstScheduleBatteryPrompt()) {
+            // "A quick favour" review card after the 3rd successful automated send.
+            ReviewPrompter.maybeShow(this)
+        }
+    }
+
+    override fun onStop() {
+        getSharedPreferences(SmsScheduleManager.ALARM_PREFS, MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(alarmChanged)
+        binding.root.removeCallbacks(refreshCards)
+        contentResolver.unregisterContentObserver(clockFormatChanged)
+        unregisterReceiver(clockChanged)
+        super.onStop()
+        // Dismissible only for the current visit: bring the banner back on next return/launch.
+        if (!isChangingConfigurations) {
+            bannerDismissedUntilLeave = false
+        }
     }
 
     override fun onDestroy() {
+        openDialog?.dismiss()
         super.onDestroy()
         // Clean up resources to prevent memory leaks
         cleanupResources()
@@ -136,6 +218,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean =
             when (item.itemId) {
+                R.id.action_groups -> {
+                    startActivity(GroupsActivity.intent(this))
+                    true
+                }
+                R.id.action_setup_health -> {
+                    SmsPermissionGuideSheet.show(supportFragmentManager)
+                    true
+                }
                 R.id.action_rate -> {
                     ReviewPrompter.showManual(this)
                     true
@@ -160,11 +250,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Setup RecyclerView with adapter for displaying schedules
+    private val header by lazy {
+        com.elias.autosms.databinding.ItemScheduleHeaderBinding.inflate(layoutInflater, binding.recyclerView, false)
+    }
+
     private fun setupRecyclerView() {
         adapter =
                 SmsScheduleAdapter(
-                        onToggleClick = { schedule ->
-                            viewModel.toggleSchedule(schedule.id, !schedule.isEnabled)
+                        onToggleClick = { schedule, turningOn ->
+                            viewModel.toggleSchedule(schedule.id, turningOn)
+                            if (turningOn && !SmsPermission.isGranted(this)) {
+                                bannerDismissedUntilLeave = false
+                                updateReminderModeBanner()
+                                requestNotificationPermissionIfNeeded()
+                            }
                         },
                         onEditClick = { schedule ->
                             val intent = Intent(this, AddEditScheduleActivity::class.java)
@@ -177,18 +276,83 @@ class MainActivity : AppCompatActivity() {
                 )
 
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
-        binding.recyclerView.adapter = adapter
-        // Do not call setHasFixedSize(true): recyclerView is wrap_content inside a
-        // NestedScrollView, so adapter updates must trigger requestLayout() to grow/shrink.
+        val top = object : androidx.recyclerview.widget.RecyclerView.Adapter<HeaderHolder>() {
+            override fun getItemCount() = 1
+            override fun onCreateViewHolder(parent: android.view.ViewGroup, type: Int) = HeaderHolder(header.root)
+            override fun onBindViewHolder(holder: HeaderHolder, position: Int) = Unit
+        }
+        binding.recyclerView.adapter = androidx.recyclerview.widget.ConcatAdapter(top, adapter)
     }
 
+    private class HeaderHolder(view: android.view.View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view)
+
     private fun setupReminderModeBanner() {
-        binding.btnEnableAutoSend.setOnClickListener { launchDisclosure() }
+        val openGuide = { SmsPermissionGuideSheet.show(supportFragmentManager) }
+        header.btnEnableAutoSend.setOnClickListener { openGuide() }
+        header.cardReminderMode.setOnClickListener { openGuide() }
+        header.btnDismissSmsBanner.setOnClickListener {
+            bannerDismissedUntilLeave = true
+            updateReminderModeBanner()
+        }
     }
 
     private fun updateReminderModeBanner() {
-        binding.cardReminderMode.visibility =
-                if (SmsPermission.isGranted(this)) android.view.View.GONE else android.view.View.VISIBLE
+        if (bannerDismissedUntilLeave) {
+            header.cardReminderMode.visibility = android.view.View.GONE
+            return
+        }
+        when (PermissionHealth.inspect(this).criticalBanner) {
+            CriticalBannerState.SMS_OFF -> {
+                header.textBannerTitle.setText(R.string.sms_off_banner_title)
+                header.textBannerBody.setText(if (com.elias.autosms.utils.SmsFallbackNotifier.canPostNotifications(this))
+                    R.string.sms_off_banner_body else R.string.reminders_blocked)
+                header.cardReminderMode.visibility = android.view.View.VISIBLE
+            }
+            CriticalBannerState.EXACT_ALARMS_OFF -> {
+                header.textBannerTitle.setText(R.string.exact_alarms_banner_title)
+                header.textBannerBody.setText(R.string.exact_alarms_banner_body)
+                header.cardReminderMode.visibility = android.view.View.VISIBLE
+            }
+            CriticalBannerState.NONE -> {
+                header.cardReminderMode.visibility = android.view.View.GONE
+            }
+        }
+    }
+
+    private fun setupPermissionGuideResultListener() {
+        supportFragmentManager.setFragmentResultListener(
+                SmsPermissionGuideSheet.REQUEST_KEY,
+                this
+        ) { _, _ ->
+            updateReminderModeBanner()
+            requestNotificationPermissionIfNeeded()
+        }
+    }
+
+    private fun handleGuideIntent(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSION_GUIDE, false) != true) return false
+        intent.removeExtra(EXTRA_OPEN_PERMISSION_GUIDE)
+        bannerDismissedUntilLeave = false
+        updateReminderModeBanner()
+        SmsPermissionGuideSheet.show(supportFragmentManager)
+        return true
+    }
+
+    private fun handleReminderIntent(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_REMINDER_LIST, false) != true) return false
+        intent.removeExtra(EXTRA_OPEN_REMINDER_LIST)
+        val title = intent.getStringExtra(EXTRA_REMINDER_TITLE).orEmpty()
+        val message = intent.getStringExtra(EXTRA_REMINDER_MESSAGE).orEmpty()
+        val isGroup = intent.getBooleanExtra(EXTRA_REMINDER_IS_GROUP, false)
+        val recipients =
+                IntentCompat.getParcelableArrayListExtra(
+                        intent,
+                        EXTRA_REMINDER_RECIPIENTS,
+                        Recipient::class.java
+                )
+                        ?: return false
+        ReminderRecipientsSheet.show(supportFragmentManager, title, message, isGroup, recipients)
+        return true
     }
 
     // Schedules can always be created: without SEND_SMS they run in reminder
@@ -206,22 +370,21 @@ class MainActivity : AppCompatActivity() {
                 .observe(this) { adapter.setGroups(it) }
         viewModel.allSchedules.observe(this) { schedules ->
             adapter.submitList(schedules)
-            binding.emptyView.visibility =
+            header.emptyView.visibility =
                     if (schedules.isEmpty()) {
                         android.view.View.VISIBLE
                     } else {
                         android.view.View.GONE
                     }
-            // signal that data is ready so splash screen can dismiss
-            isReady = true
         }
     }
 
     private fun setupSortButton() {
         binding.btnSort.setOnClickListener {
-            val dialog = BottomSheetDialog(this)
+            val dialog = BottomSheetDialog(this).also { openDialog = it }
             val sheetView = layoutInflater.inflate(R.layout.dialog_sort_options, binding.root, false)
             dialog.setContentView(sheetView)
+            sheetView.applySheetInsets()
 
             val toggleOrder = sheetView.findViewById<MaterialButtonToggleGroup>(R.id.toggleOrder)
             val radioGroup = sheetView.findViewById<RadioGroup>(R.id.radioGroupCriteria)
@@ -235,6 +398,7 @@ class MainActivity : AppCompatActivity() {
             val currentField = viewModel.getSortField()
             val radioId =
                     when (currentField) {
+                        MainViewModel.SortField.NEXT -> R.id.radioNext
                         MainViewModel.SortField.CREATED -> R.id.radioCreated
                         MainViewModel.SortField.TIME -> R.id.radioTime
                         MainViewModel.SortField.START_DATE -> R.id.radioDate
@@ -255,6 +419,7 @@ class MainActivity : AppCompatActivity() {
             radioGroup.setOnCheckedChangeListener { _, checkedId ->
                 val newField =
                         when (checkedId) {
+                            R.id.radioNext -> MainViewModel.SortField.NEXT
                             R.id.radioCreated -> MainViewModel.SortField.CREATED
                             R.id.radioTime -> MainViewModel.SortField.TIME
                             R.id.radioDate -> MainViewModel.SortField.START_DATE
@@ -282,10 +447,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     // First launch: show the prominent disclosure before any SEND_SMS dialog.
-    // Later launches never re-prompt on their own; the reminder-mode banner offers it.
+    // Later launches never re-prompt on their own; the critical banner / Setup health offers it.
     private fun checkPermissions() {
         if (SmsPermission.isGranted(this)) {
-            checkSpecialPermissions()
+            requestNotificationPermissionIfNeeded()
         } else if (!AppPrefs.isDisclosureSeen(this)) {
             launchDisclosure()
         } else {
@@ -294,6 +459,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchDisclosure() {
+        disclosureOpen = true
         disclosureLauncher.launch(Intent(this, PermissionDisclosureActivity::class.java))
     }
 
@@ -308,61 +474,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun checkSpecialPermissions() {
-        if (!checkAlarmPermission()) checkBatteryOptimization()
-    }
-
-    // Android 12+: "Alarms & reminders" special access for exact send times.
-    // Explain first, then open the system screen; once per app process so we don't nag.
-    // Returns true if a dialog was shown.
-    private fun checkAlarmPermission(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || exactAlarmPromptShownThisProcess) return false
-        val alarmManager = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
-        if (alarmManager.canScheduleExactAlarms()) return false
-        exactAlarmPromptShownThisProcess = true
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.exact_alarm_title)
-                .setMessage(R.string.exact_alarm_message)
-                .setPositiveButton(R.string.open_settings) { _, _ ->
-                    try {
-                        startActivity(
-                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                                        .setData(Uri.fromParts("package", packageName, null))
-                        )
-                    } catch (e: ActivityNotFoundException) {
-                        Log.w("MainActivity", "No exact-alarm settings screen", e)
-                    }
+    // One-time explained battery-exemption prompt (Play policy: task automation),
+    // shown ONLY after the user has created their first schedule, never on cold start.
+    private fun maybeShowPostFirstScheduleBatteryPrompt(): Boolean {
+        if (!AppPrefs.hasCreatedFirstSchedule(this)) return false
+        if (AppPrefs.isBatteryTipShown(this)) return false
+        if (PermissionHealth.isIgnoringBatteryOptimizations(this)) return false
+        AppPrefs.setBatteryTipShown(this)
+        val oem = OemPermissionGuide.detectOem(Build.MANUFACTURER, Build.BRAND)
+        val hint = getString(OemGuideStrings.batteryHint(OemPermissionGuide.batteryHintFor(oem)))
+        openDialog = MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.perm_guide_battery_prompt_title)
+                .setMessage(getString(R.string.perm_guide_battery_prompt_body, hint))
+                .setPositiveButton(R.string.perm_guide_extra_action_allow) { _, _ ->
+                    SettingsIntents.requestIgnoreBatteryOptimizations(this)
                 }
                 .setNegativeButton(R.string.later, null)
                 .show()
         return true
     }
 
-    // Optional tip, shown once ever. Uses the battery-optimisation settings LIST
-    // (no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission needed). setAlarmClock()
-    // is already Doze-exempt; this only helps on aggressive OEM builds.
-    private fun checkBatteryOptimization() {
-        if (AppPrefs.isBatteryTipShown(this)) return
-        val powerManager = getSystemService(POWER_SERVICE) as android.os.PowerManager
-        if (powerManager.isIgnoringBatteryOptimizations(packageName)) return
-        AppPrefs.setBatteryTipShown(this)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.battery_optimization)
-                .setMessage(R.string.battery_optimization_message)
-                .setPositiveButton(R.string.open_settings) { _, _ ->
-                    try {
-                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    } catch (e: ActivityNotFoundException) {
-                        Log.w("MainActivity", "No battery optimisation settings screen", e)
-                    }
-                }
-                .setNegativeButton(R.string.later, null)
-                .show()
-    }
-
     // Show confirmation dialog before deleting a schedule
     private fun showDeleteConfirmation(scheduleId: Long, contactName: String) {
-        MaterialAlertDialogBuilder(this)
+        openDialog = MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.delete_schedule)
                 .setMessage(getString(R.string.delete_schedule_confirm, contactName))
                 .setPositiveButton(R.string.delete_button) { _, _ ->
