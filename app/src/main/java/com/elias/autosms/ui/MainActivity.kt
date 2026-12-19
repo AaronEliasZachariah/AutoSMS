@@ -137,7 +137,7 @@ class MainActivity : AppCompatActivity() {
     override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean =
             when (item.itemId) {
                 R.id.action_rate -> {
-                    ReviewPrompter.openStoreListing(this)
+                    ReviewPrompter.showManual(this)
                     true
                 }
                 R.id.action_feedback -> {

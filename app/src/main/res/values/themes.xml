@@ -48,8 +48,20 @@
 
     <!-- AppBar uses the on-surface palette so toolbar icons match the rest of
          the screen rather than inverting on a primary-coloured background. -->
+    <style name="Widget.AutoSMS.PopupMenu" parent="Widget.Material3.PopupMenu">
+        <item name="android:popupBackground">@drawable/bg_popup_menu</item>
+        <item name="overlapAnchor">false</item>
+        <item name="android:dropDownVerticalOffset">4dp</item>
+    </style>
+
     <style name="Theme.AutoSMS.AppBarOverlay" parent="ThemeOverlay.Material3.ActionBar" />
-    <style name="Theme.AutoSMS.PopupOverlay" parent="ThemeOverlay.Material3" />
+    <style name="Theme.AutoSMS.PopupOverlay" parent="ThemeOverlay.Material3">
+        <item name="android:popupMenuStyle">@style/Widget.AutoSMS.PopupMenu</item>
+        <item name="popupMenuStyle">@style/Widget.AutoSMS.PopupMenu</item>
+        <item name="actionOverflowMenuStyle">@style/Widget.AutoSMS.PopupMenu</item>
+        <item name="android:popupBackground">@drawable/bg_popup_menu</item>
+        <item name="overlapAnchor">false</item>
+    </style>
 
     <style name="ShapeAppearanceOverlay.AutoSMS.BottomSheet" parent="">
         <item name="cornerFamily">rounded</item>

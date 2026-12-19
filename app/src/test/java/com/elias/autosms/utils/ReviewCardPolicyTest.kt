@@ -110,10 +110,11 @@ class ReviewCardPolicyTest {
     }
 
     @Test
-    fun feedbackSubjectFormat() {
-        assertEquals(
-                "AutoSMS feedback (v1.9, Pixel 8, Android 15)",
-                ReviewPrompter.feedbackSubject("1.9", "Pixel 8", "15")
-        )
+    fun feedbackEmailMetadataFormat() {
+        assertEquals("AutoSMS feedback", ReviewPrompter.FEEDBACK_SUBJECT)
+        val body = ReviewPrompter.feedbackBody("1.9.2", "SM-S928B", "15")
+        assertTrue(body.contains("AutoSMS v1.9.2"))
+        assertTrue(body.contains("SM-S928B"))
+        assertTrue(body.contains("Android: 15"))
     }
 }
