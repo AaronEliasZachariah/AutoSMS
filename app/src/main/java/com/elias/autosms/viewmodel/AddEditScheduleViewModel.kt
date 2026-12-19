@@ -25,38 +25,26 @@ class AddEditScheduleViewModel(application: Application) : AndroidViewModel(appl
     private val _saveResult = MutableLiveData<SaveResult?>(null)
     val saveResult: LiveData<SaveResult?> = _saveResult
 
-    fun insertSchedule(schedule: SmsSchedule) {
+    private val _saving = MutableLiveData(false)
+    val saving: LiveData<Boolean> = _saving
+
+    fun save(schedule: SmsSchedule, editing: Boolean) {
+        if (_saving.value == true) return
+        _saving.value = true
         viewModelScope.launch {
             try {
-                repository.insert(schedule)
-                withContext(Dispatchers.Main) {
-                    _saveResult.value = SaveResult.Success(isEdit = false)
-                }
+                if (editing) repository.update(schedule) else repository.insert(schedule)
+                _saveResult.value = SaveResult.Success(editing)
+                // Keep the gate shut until the activity finishes.
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                // DB or WorkManager failed — let the UI show an error instead of pretending it worked.
-                withContext(Dispatchers.Main) {
-                    _saveResult.value = SaveResult.Error(e.message ?: "Unknown error")
-                }
+                _saving.value = false
+                _saveResult.value = SaveResult.Error(e.message.orEmpty())
             }
         }
     }
 
-    fun updateSchedule(schedule: SmsSchedule) {
-        viewModelScope.launch {
-            try {
-                repository.update(schedule)
-                withContext(Dispatchers.Main) {
-                    _saveResult.value = SaveResult.Success(isEdit = true)
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    _saveResult.value = SaveResult.Error(e.message ?: "Unknown error")
-                }
-            }
-        }
-    }
-
-    // clear after handling so we don't re-trigger the observer on config change (e.g. rotation).
     fun clearSaveResult() {
         _saveResult.value = null
     }

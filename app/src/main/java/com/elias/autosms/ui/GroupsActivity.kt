@@ -46,6 +46,9 @@ class GroupsActivity : AppCompatActivity() {
     private var groups: List<GroupWithCount> = emptyList()
     private val deviceCountryIso by lazy { PhoneNumbers.deviceCountryIso(this) }
 
+    private var draftState: (() -> Bundle)? = null
+    private var prompt: androidx.appcompat.app.AlertDialog? = null
+    private var createdId = 0L
     private var activeEditorSheet: BottomSheetDialog? = null
     private var pendingSheetContactHandler: ((name: String, number: String) -> Unit)? = null
 
@@ -84,6 +87,13 @@ class GroupsActivity : AppCompatActivity() {
         binding.recyclerGroups.adapter = adapter
         binding.fabAddGroup.setOnClickListener { showGroupEditorSheet(null) }
 
+        createdId = savedInstanceState?.getLong("createdId") ?: 0L
+        val draft = savedInstanceState?.getBundle("editor")
+        if (draft != null) {
+            showGroupEditorSheet(androidx.core.os.BundleCompat.getParcelable(draft, "group", ContactGroup::class.java), draft)
+        } else if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_START_CREATE, false)) {
+            showGroupEditorSheet(null)
+        }
         dao.observeGroupsWithCount().observe(this) { list ->
             groups = list
             adapter.submitList(list)
@@ -91,7 +101,14 @@ class GroupsActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putBundle("editor", draftState?.invoke())
+        out.putLong("createdId", createdId)
+    }
+
     override fun onDestroy() {
+        prompt?.dismiss()
         pendingSheetContactHandler = null
         activeEditorSheet?.dismiss()
         activeEditorSheet = null
@@ -130,6 +147,7 @@ class GroupsActivity : AppCompatActivity() {
                         if (cleanNumber != null) {
                             val displayName = contactName?.trim().orEmpty().ifBlank { cleanNumber }
                             pendingSheetContactHandler?.invoke(displayName, cleanNumber)
+                                ?: Toast.makeText(this, R.string.error_contact_details, Toast.LENGTH_SHORT).show()
                         } else {
                             Toast.makeText(this, getString(R.string.please_enter_valid_phone_number), Toast.LENGTH_SHORT).show()
                         }
@@ -150,7 +168,7 @@ class GroupsActivity : AppCompatActivity() {
     }
 
     /** Create ([existing] == null) or edit a group and its members using the Material 3 bottom sheet. */
-    private fun showGroupEditorSheet(existing: ContactGroup?) {
+    private fun showGroupEditorSheet(existing: ContactGroup?, draft: Bundle? = null) {
         activeEditorSheet?.dismiss()
         val sheet = BottomSheetDialog(this, R.style.ThemeOverlay_AutoSMS_BottomSheetDialog)
         activeEditorSheet = sheet
@@ -165,22 +183,29 @@ class GroupsActivity : AppCompatActivity() {
         )
         existing?.let { d.editSheetGroupName.setText(it.name) }
 
-        var selectedColour = existing?.colour ?: GroupColours.PRESETS[0]
+        draft?.let {
+            d.editSheetGroupName.setText(it.getString("name"))
+            d.editInlineMemberName.setText(it.getString("pendingName"))
+            d.editInlineMemberNumber.setText(it.getString("pendingNumber"))
+            if (it.getBoolean("inline")) d.layoutInlineAddNumber.visibility = View.VISIBLE
+        }
+        var selectedColour = draft?.getInt("colour") ?: existing?.colour ?: GroupColours.PRESETS[0]
         val swatches = mutableListOf<View>()
         fun paintSwatches() {
             swatches.forEachIndexed { i, v ->
                 val c = GroupColours.PRESETS[i]
-                v.background = GradientDrawable().apply {
+                v.isSelected = c == selectedColour
+                v.background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(c)
                     if (c == selectedColour) setStroke(dp(3), getColor(R.color.swatch_selected_ring))
-                }
+                }, dp(6))
             }
         }
-        GroupColours.PRESETS.forEach { c ->
+        GroupColours.PRESETS.forEachIndexed { index, c ->
             val swatch = View(this).apply {
-                layoutParams = ViewGroup.MarginLayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
-                contentDescription = getString(R.string.group_colour_label)
+                layoutParams = ViewGroup.MarginLayoutParams(dp(48), dp(48))
+                contentDescription = resources.getStringArray(R.array.colour_names)[index]
                 setOnClickListener {
                     selectedColour = c
                     paintSwatches()
@@ -231,13 +256,25 @@ class GroupsActivity : AppCompatActivity() {
             return true
         }
 
-        if (existing != null) {
+        var ready = existing == null || draft?.getBoolean("loaded") == true
+        if (draft != null && ready) {
+            originalMemberIds += (draft.getLongArray("ids") ?: longArrayOf()).toList()
+            draftMembers += androidx.core.os.BundleCompat.getParcelableArrayList(draft, "members", GroupMember::class.java).orEmpty()
+            renderMembers()
+        } else if (existing != null) {
+            d.buttonSheetAddContact.isEnabled = false
+            d.buttonSheetAddNumber.isEnabled = false
+            d.buttonSheetSave.isEnabled = false
             lifecycleScope.launch {
                 val loaded = dao.getMembers(existing.id)
                 if (isDestroyed || activeEditorSheet !== sheet) return@launch
                 originalMemberIds += loaded.map { it.id }
                 draftMembers.clear()
                 draftMembers.addAll(loaded)
+                ready = true
+                d.buttonSheetSave.isEnabled = true
+                d.buttonSheetAddContact.isEnabled = true
+                d.buttonSheetAddNumber.isEnabled = true
                 renderMembers()
             }
         } else {
@@ -283,7 +320,40 @@ class GroupsActivity : AppCompatActivity() {
             }
         }
 
-        d.buttonSheetCancel.setOnClickListener { sheet.dismiss() }
+        draftState = {
+            Bundle().apply {
+                putParcelable("group", existing)
+                putBoolean("loaded", ready)
+                putString("name", d.editSheetGroupName.text.toString())
+                putInt("colour", selectedColour)
+                putParcelableArrayList("members", ArrayList(draftMembers))
+                putLongArray("ids", originalMemberIds.toLongArray())
+                putString("pendingName", d.editInlineMemberName.text.toString())
+                putString("pendingNumber", d.editInlineMemberNumber.text.toString())
+                putBoolean("inline", d.layoutInlineAddNumber.visibility == View.VISIBLE)
+            }
+        }
+        fun closeEditor() {
+            val dirty = d.editSheetGroupName.text.toString() != existing?.name.orEmpty() ||
+                    selectedColour != (existing?.colour ?: GroupColours.PRESETS[0]) ||
+                    draftMembers.map { it.id }.toSet() != originalMemberIds ||
+                    !d.editInlineMemberNumber.text.isNullOrBlank() || !d.editInlineMemberName.text.isNullOrBlank()
+            if (!dirty) sheet.dismiss()
+            else prompt = MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.discard_title)
+                    .setNegativeButton(R.string.cancel_button, null)
+                    .setPositiveButton(R.string.discard) { _, _ -> sheet.dismiss() }.show()
+        }
+        sheet.setCancelable(false)
+        sheet.setCanceledOnTouchOutside(false)
+        sheet.behavior.isDraggable = false
+        sheet.setOnKeyListener { _, key, event ->
+            if (key != android.view.KeyEvent.KEYCODE_BACK) false else {
+                if (event.action == android.view.KeyEvent.ACTION_UP) closeEditor()
+                true
+            }
+        }
+        d.buttonSheetCancel.setOnClickListener { closeEditor() }
         d.buttonSheetSave.setOnClickListener {
             val name = d.editSheetGroupName.text?.toString().orEmpty().trim()
             if (name.isEmpty()) {
@@ -311,25 +381,16 @@ class GroupsActivity : AppCompatActivity() {
             d.buttonSheetSave.isEnabled = false
             lifecycleScope.launch {
                 try {
-                    val savedId = if (existing == null) {
-                        val newId = dao.insertGroup(ContactGroup(name = name, colour = selectedColour))
-                        draftMembers.forEach { m ->
-                            dao.insertMember(GroupMember(groupId = newId, name = m.name, number = m.number))
-                        }
-                        newId
-                    } else {
-                        dao.updateGroup(existing.copy(name = name, colour = selectedColour))
-                        val keptIds = draftMembers.filter { it.id != 0L }.map { it.id }.toSet()
-                        originalMemberIds.filter { it !in keptIds }.forEach { dao.deleteMember(it) }
-                        draftMembers.filter { it.id == 0L }.forEach { m ->
-                            dao.insertMember(GroupMember(groupId = existing.id, name = m.name, number = m.number))
-                        }
-                        existing.id
-                    }
+                    val savedId = dao.saveGroup(
+                            existing?.copy(name = name, colour = selectedColour)
+                                    ?: ContactGroup(name = name, colour = selectedColour),
+                            draftMembers.toList(), originalMemberIds.toSet())
                     if (existing == null) {
+                        createdId = savedId
                         setResult(RESULT_OK, Intent().putExtra(EXTRA_CREATED_GROUP_ID, savedId))
                     }
                     if (!isDestroyed) sheet.dismiss()
+                    if (intent.getBooleanExtra(EXTRA_START_CREATE, false)) finish()
                 } catch (_: Exception) {
                     if (!isDestroyed) {
                         d.buttonSheetSave.isEnabled = true
@@ -342,6 +403,7 @@ class GroupsActivity : AppCompatActivity() {
         sheet.setOnDismissListener {
             if (activeEditorSheet === sheet) {
                 activeEditorSheet = null
+                draftState = null
                 pendingSheetContactHandler = null
             }
         }
@@ -354,12 +416,13 @@ class GroupsActivity : AppCompatActivity() {
             if (isFinishing || isDestroyed) return@launch
             val message = if (using > 0) getString(R.string.group_delete_confirm_schedules, group.name, using)
                           else getString(R.string.group_delete_confirm, group.name)
-            MaterialAlertDialogBuilder(this@GroupsActivity)
+            prompt = MaterialAlertDialogBuilder(this@GroupsActivity)
                     .setTitle(R.string.group_delete_title)
                     .setMessage(message)
                     .setPositiveButton(R.string.delete_button) { _, _ ->
                         lifecycleScope.launch {
                             dao.deleteGroup(group.id)
+                            if (createdId == group.id) setResult(RESULT_CANCELED)
                             if (!isDestroyed) {
                                 Toast.makeText(this@GroupsActivity, R.string.group_deleted, Toast.LENGTH_SHORT).show()
                                 onDeleted()
@@ -405,6 +468,7 @@ class GroupsActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val EXTRA_START_CREATE = "start_create"
         const val EXTRA_CREATED_GROUP_ID = "created_group_id"
 
         fun memberCountText(context: Context, count: Int): String = when (count) {

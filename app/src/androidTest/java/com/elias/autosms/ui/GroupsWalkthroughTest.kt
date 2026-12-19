@@ -141,9 +141,6 @@ class GroupsWalkthroughTest {
         // Tap "Create a group" -> opens GroupsActivity -> create group via editor sheet.
         scrollAndClick(R.id.buttonCreateGroupLink)
         pause()
-        eventually { onView(withId(R.id.fabAddGroup)).check(matches(isDisplayed())) }
-        onView(withId(R.id.fabAddGroup)).perform(click())
-        pause()
         onView(withId(R.id.editSheetGroupName)).inRoot(isDialog()).perform(replaceText(groupName), closeSoftKeyboard())
         pause()
 
@@ -161,9 +158,6 @@ class GroupsWalkthroughTest {
         pause()
 
         // Return to Add/Edit schedule; newly created group is auto-selected.
-        eventually { onView(allOf(withId(R.id.textGroupName), withText(groupName))).check(matches(isDisplayed())) }
-        device.pressBack()
-        pause()
         eventually { onView(withId(R.id.textSelectedGroupName)).check(matches(withText(groupName))) }
         onView(withId(R.id.buttonSendGroup)).check(matches(isEnabled()))
         pause()

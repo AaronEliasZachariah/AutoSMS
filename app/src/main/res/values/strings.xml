@@ -231,7 +231,7 @@
     <!-- Add/Edit: send to -->
     <string name="send_to_label">Send to</string>
     <string name="send_to_people">People</string>
-    <string name="send_to_group">Choose group</string>
+    <string name="send_to_group">Group</string>
     <string name="group_pick_title">Choose a group</string>
     <string name="group_pick_none">Choose a group</string>
     <string name="group_pick_required">Please choose a group</string>
@@ -364,4 +364,15 @@
     <string name="perm_guide_test_sms_scheduled">Test scheduled. You can cancel it in the list.</string>
     <string name="perm_guide_battery_motorola">Tap Allow. In Settings › Battery › Manage background apps › AutoSMS, choose Always allow if shown. Some models also have Battery › Auto launch management.</string>
     <string name="perm_guide_tip_xiaomi_retry">Try App permissions › SMS once. Go back and scroll down in App info to allow restricted settings, then choose App permissions › SMS › Allow.</string>
+    <string name="group_has_no_people">Add someone to this group before scheduling a text.</string>
+    <plurals name="text_count">
+        <item quantity="one">%d text</item>
+        <item quantity="other">%d texts</item>
+    </plurals>
+    <string name="discard_title">Discard changes?</string>
+    <string name="discard">Discard</string>
+    <string-array name="colour_names">
+        <item>Blue</item><item>Green</item><item>Orange</item><item>Purple</item>
+        <item>Red</item><item>Teal</item><item>Yellow</item><item>Brown</item>
+    </string-array>
 </resources>

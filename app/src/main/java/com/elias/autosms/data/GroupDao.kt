@@ -46,4 +46,17 @@ interface GroupDao {
 
     @Query("SELECT COUNT(*) FROM sms_schedules WHERE groupId = :groupId")
     suspend fun countSchedulesUsing(groupId: Long): Int
+
+    @androidx.room.Transaction
+    suspend fun saveGroup(group: ContactGroup, members: List<GroupMember>, original: Set<Long>): Long {
+        val id = if (group.id == 0L) insertGroup(group) else {
+            check(getGroup(group.id) != null)
+            updateGroup(group)
+            group.id
+        }
+        val kept = members.mapTo(mutableSetOf()) { it.id }
+        (original - kept).forEach { deleteMember(it) }
+        members.filter { it.id == 0L }.forEach { insertMember(it.copy(groupId = id)) }
+        return id
+    }
 }

@@ -193,6 +193,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
         viewModel = ViewModelProvider(this, factory)[AddEditScheduleViewModel::class.java]
 
         // only show success toast and finish when save actually succeeded; on error we stay here so they can retry.
+        viewModel.saving.observe(this) { binding.buttonSave.isEnabled = !it }
         viewModel.saveResult.observe(this) { result ->
             result ?: return@observe
             viewModel.clearSaveResult()
@@ -229,24 +230,6 @@ class AddEditScheduleActivity : AppCompatActivity() {
         updateTimeDisplay()
         updateDateDisplay()
 
-        // handle contact vs phone number mode toggle
-        binding.toggleGroupContactType.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (isChecked) {
-                when (checkedId) {
-                    R.id.buttonContactMode -> {
-                        binding.layoutContactMode.visibility = View.VISIBLE
-                        binding.layoutPhoneMode.visibility = View.GONE
-                    }
-                    R.id.buttonPhoneMode -> {
-                        binding.layoutContactMode.visibility = View.GONE
-                        binding.layoutPhoneMode.visibility = View.VISIBLE
-                    }
-                }
-            }
-        }
-
-        binding.toggleGroupContactType.check(R.id.buttonContactMode)
-
         // People vs saved group (groups are managed on the dedicated Groups screen).
         binding.toggleSendTo.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (isChecked) {
@@ -263,16 +246,21 @@ class AddEditScheduleActivity : AppCompatActivity() {
         updateGroupToggleAvailability()
         binding.cardSelectedGroup.setOnClickListener { showGroupPickerSheet() }
         binding.buttonCreateGroupLink.setOnClickListener {
-            groupsLauncher.launch(GroupsActivity.intent(this))
+            groupsLauncher.launch(GroupsActivity.intent(this).putExtra(GroupsActivity.EXTRA_START_CREATE, true))
         }
         binding.editTextMessage.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) = updateMergePreview()
+            override fun afterTextChanged(s: Editable?) {
+                updateMergePreview()
+                val count = android.telephony.SmsMessage.calculateLength(s?.toString().orEmpty(), false)[0]
+                binding.messageInput.helperText = if (count > 1)
+                    resources.getQuantityString(R.plurals.text_count, count, count) else null
+            }
         })
         binding.layoutCustomMessage.visibility = View.VISIBLE
 
-        binding.buttonSelectContact.setOnClickListener { openContactPicker() }
+        binding.inputLayoutPhoneNumber.setStartIconOnClickListener { openContactPicker() }
         binding.inputLayoutPhoneNumber.setEndIconOnClickListener { addTypedNumbers(showErrors = true) }
         binding.editTextPhoneNumber.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
@@ -471,30 +459,31 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private fun showTimePicker() {
         val timePicker =
                 MaterialTimePicker.Builder()
-                        .setTimeFormat(TimeFormat.CLOCK_12H)
+                        .setTimeFormat(if (android.text.format.DateFormat.is24HourFormat(this)) TimeFormat.CLOCK_24H else TimeFormat.CLOCK_12H)
                         .setHour(selectedHour)
                         .setMinute(selectedMinute)
                         .setTitleText(getString(R.string.select_time_title))
                         .build()
 
+        attach(timePicker)
+        timePicker.show(supportFragmentManager, "TIME_PICKER")
+    }
+
+    private fun attach(timePicker: MaterialTimePicker) {
         timePicker.addOnPositiveButtonClickListener {
             selectedHour = timePicker.hour
             selectedMinute = timePicker.minute
             updateTimeDisplay()
         }
 
-        timePicker.show(supportFragmentManager, "TIME_PICKER")
     }
 
     private fun updateTimeDisplay() {
-        val hourStr =
-                if (selectedHour == 0) "12"
-                else if (selectedHour > 12) "${selectedHour - 12}" else "$selectedHour"
-
-        val minuteStr = if (selectedMinute < 10) "0$selectedMinute" else "$selectedMinute"
-        val amPm = if (selectedHour < 12) "AM" else "PM"
-
-        binding.textSelectedTime.text = "$hourStr:$minuteStr $amPm"
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, selectedHour)
+            set(Calendar.MINUTE, selectedMinute)
+        }
+        binding.textSelectedTime.text = android.text.format.DateFormat.getTimeFormat(this).format(cal.time)
     }
 
     private fun showDatePicker() {
@@ -539,6 +528,11 @@ class AddEditScheduleActivity : AppCompatActivity() {
                         .setCalendarConstraints(constraintsBuilder.build())
                         .build()
 
+        attach(picker)
+        picker.show(supportFragmentManager, "DATE_PICKER")
+    }
+
+    private fun attach(picker: MaterialDatePicker<Long>) {
         picker.addOnPositiveButtonClickListener { pickedSelection ->
             // MaterialDatePicker returns UTC MS. We need to respect that but display/store
             // meaningfully.
@@ -566,7 +560,6 @@ class AddEditScheduleActivity : AppCompatActivity() {
             updateDateDisplay()
         }
 
-        picker.show(supportFragmentManager, "DATE_PICKER")
     }
 
     private fun updateDateDisplay() {
@@ -587,6 +580,10 @@ class AddEditScheduleActivity : AppCompatActivity() {
                 Toast.makeText(this, getString(R.string.group_pick_required), Toast.LENGTH_SHORT).show()
                 return
             }
+            if (group.memberCount == 0) {
+                Toast.makeText(this, R.string.group_has_no_people, Toast.LENGTH_LONG).show()
+                return
+            }
             // Members are looked up at send time; the name is only a snapshot for display.
             contactName = group.name
             phoneNumber = ""
@@ -594,7 +591,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
             recipientCount = group.memberCount
         } else {
             // Pick up anything typed in Phone mode but not yet added with the + button.
-            if (binding.toggleGroupContactType.checkedButtonId == R.id.buttonPhoneMode &&
+            if (!binding.editTextPhoneNumber.text.isNullOrBlank() &&
                     !addTypedNumbers(showErrors = true)
             ) return
             if (recipients.isEmpty()) {
@@ -678,11 +675,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
     // don't toast or finish here — wait for saveResult; we only finish when the ViewModel reports success.
     private fun persist(schedule: SmsSchedule) {
-        if (isEditMode) {
-            viewModel.updateSchedule(schedule)
-        } else {
-            viewModel.insertSchedule(schedule)
-        }
+        viewModel.save(schedule, isEditMode)
     }
 
     // ---- send to: people / group (picker only; manage groups on GroupsActivity) ----
@@ -691,8 +684,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
         val hasGroups = groups.isNotEmpty()
         val groupButton = binding.buttonSendGroup
         groupButton.isEnabled = hasGroups
-        groupButton.isClickable = hasGroups
-        groupButton.alpha = if (hasGroups) 1.0f else 0.38f
+        ViewCompat.setStateDescription(groupButton,
+                if (hasGroups) null else getString(R.string.groups_empty_title))
 
         // Show only a small "Create a group" text link when no groups exist.
         binding.buttonCreateGroupLink.visibility = if (groupsLoaded && !hasGroups) View.VISIBLE else View.GONE
@@ -711,7 +704,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
             val dao = SmsScheduleDatabase.getDatabase(this@AddEditScheduleActivity).groupDao()
             groups = dao.getGroupsWithCount()
             groupsLoaded = true
-            if (selectGroupId != null) selectedGroupId = selectGroupId
+            if (groups.any { it.id == selectGroupId }) selectedGroupId = selectGroupId
             updateGroupToggleAvailability()
 
             if (groups.isEmpty()) {
@@ -726,7 +719,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
                 return@launch
             }
 
-            if (forceGroupMode || wantGroupMode) {
+            if ((forceGroupMode || wantGroupMode) && groups.any { it.id == selectedGroupId }) {
                 sendToGroup = true
                 wantGroupMode = true
                 if (binding.toggleSendTo.checkedButtonId != R.id.buttonSendGroup) {
@@ -963,6 +956,9 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putInt("hour", selectedHour)
+        outState.putInt("minute", selectedMinute)
+        outState.putLong("date", selectedDateMillis)
         outState.putParcelable("pendingSchedule", pendingSchedule)
         outState.putInt("pendingCount", pendingRecipientCount)
         outState.putParcelableArrayList(STATE_RECIPIENTS, ArrayList(recipients))
@@ -973,6 +969,14 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
+        selectedHour = savedInstanceState.getInt("hour", selectedHour)
+        selectedMinute = savedInstanceState.getInt("minute", selectedMinute)
+        selectedDateMillis = savedInstanceState.getLong("date", selectedDateMillis)
+        updateTimeDisplay()
+        updateDateDisplay()
+        (supportFragmentManager.findFragmentByTag("TIME_PICKER") as? MaterialTimePicker)?.let { attach(it) }
+        @Suppress("UNCHECKED_CAST")
+        (supportFragmentManager.findFragmentByTag("DATE_PICKER") as? MaterialDatePicker<Long>)?.let { attach(it) }
         pendingSchedule = BundleCompat.getParcelable(savedInstanceState, "pendingSchedule", SmsSchedule::class.java)
         pendingRecipientCount = savedInstanceState.getInt("pendingCount")
         val saved = BundleCompat.getParcelableArrayList(savedInstanceState, STATE_RECIPIENTS, Recipient::class.java)

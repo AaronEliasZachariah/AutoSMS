@@ -6,6 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /** A named set of people that a schedule can send to (each member gets their own SMS). */
+@kotlinx.parcelize.Parcelize
 @Entity(tableName = "contact_groups")
 data class ContactGroup(
         @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -13,8 +14,9 @@ data class ContactGroup(
         /** ARGB colour used for the chip on schedule cards. */
         val colour: Int,
         val createdAt: Long = System.currentTimeMillis()
-)
+) : android.os.Parcelable
 
+@kotlinx.parcelize.Parcelize
 @Entity(
         tableName = "group_members",
         foreignKeys = [ForeignKey(
@@ -31,7 +33,7 @@ data class GroupMember(
         /** Display name; may be blank for a manually typed number. */
         val name: String,
         val number: String
-) {
+) : android.os.Parcelable {
     val displayName: String get() = name.ifBlank { number }
 }
 

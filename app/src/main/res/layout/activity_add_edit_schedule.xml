@@ -70,15 +70,13 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="end"
-                    android:layout_marginTop="-6dp"
                     android:layout_marginBottom="4dp"
-                    android:minHeight="34dp"
+                    android:minHeight="48dp"
                     android:paddingStart="8dp"
                     android:paddingTop="2dp"
                     android:paddingEnd="8dp"
                     android:paddingBottom="2dp"
                     android:text="@string/create_a_group_link"
-                    android:textSize="13sp"
                     android:visibility="gone" />
 
                 <!-- Group picker section -->
@@ -167,53 +165,12 @@
                         app:chipSpacingHorizontal="8dp"
                         app:chipSpacingVertical="4dp" />
 
-                    <com.google.android.material.button.MaterialButtonToggleGroup
-                        android:id="@+id/toggleGroupContactType"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="10dp"
-                        app:selectionRequired="true"
-                        app:singleSelection="true">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/buttonContactMode"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/contact" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/buttonPhoneMode"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/phone_number" />
-                    </com.google.android.material.button.MaterialButtonToggleGroup>
-
-                    <LinearLayout
-                        android:id="@+id/layoutContactMode"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:visibility="visible">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/buttonSelectContact"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/add_contact"
-                            app:cornerRadius="16dp" />
-                    </LinearLayout>
-
                     <LinearLayout
                         android:id="@+id/layoutPhoneMode"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:visibility="gone">
+                        android:visibility="visible">
 
                         <com.google.android.material.textfield.TextInputLayout
                             android:id="@+id/inputLayoutPhoneNumber"
@@ -221,6 +178,8 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:hint="@string/phone_number"
+                                app:startIconDrawable="@android:drawable/ic_menu_myplaces"
+                                app:startIconContentDescription="@string/add_contact"
                             app:boxCornerRadiusBottomEnd="14dp"
                             app:boxCornerRadiusBottomStart="14dp"
                             app:boxCornerRadiusTopEnd="14dp"
@@ -282,15 +241,13 @@
                         app:boxCornerRadiusBottomStart="14dp"
                         app:boxCornerRadiusTopEnd="14dp"
                         app:boxCornerRadiusTopStart="14dp"
-                        app:counterEnabled="true"
-                        app:counterMaxLength="160">
+                        android:id="@+id/messageInput">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/editTextMessage"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:inputType="textMultiLine"
-                            android:maxLength="160"
                             android:maxLines="4" />
                     </com.google.android.material.textfield.TextInputLayout>
 
@@ -433,7 +390,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/repeat_label"
+                        android:labelFor="@id/switchRecurring"
+                            android:text="@string/repeat_label"
                         android:textAppearance="?attr/textAppearanceBodyLarge"
                         android:textColor="?attr/colorOnSurface" />
 
@@ -590,6 +548,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:labelFor="@id/switchNotifyOnSend"
                             android:text="@string/notify_on_send"
                             android:textAppearance="?attr/textAppearanceBodyMedium"
                             android:textColor="?attr/colorOnSurface" />
@@ -611,6 +570,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:labelFor="@id/switchSendIfMissed"
                             android:text="@string/send_if_missed"
                             android:textAppearance="?attr/textAppearanceBodyMedium"
                             android:textColor="?attr/colorOnSurface" />
