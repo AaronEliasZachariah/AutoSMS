@@ -47,6 +47,9 @@ data class GroupWithCount(
 }
 
 object GroupColours {
+    /** Above this many recipients we warn about carrier charges and limits. */
+    const val LARGE_GROUP_THRESHOLD = 30
+
     /** Preset palette offered when creating a group. */
     val PRESETS: IntArray = intArrayOf(
             0xFF1E88E5.toInt(), // blue

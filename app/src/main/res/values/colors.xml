@@ -30,9 +30,13 @@
     <color name="md_on_background">#1B1B1F</color>
     <color name="md_surface">#FFFBFF</color>
     <color name="md_on_surface">#1B1B1F</color>
+    <color name="md_surface_container_low">#F6F2FA</color>
+    <color name="md_surface_container">#F0ECF4</color>
+    <color name="md_surface_container_high">#EAE6EE</color>
     <color name="md_surface_variant">#E4E1EC</color>
     <color name="md_on_surface_variant">#46464F</color>
     <color name="md_outline">#777680</color>
+    <color name="md_outline_variant">#C8C5D0</color>
 
     <!-- Adaptive launcher icon background (matches the artwork's navy edge). -->
     <color name="ic_launcher_background">#0F1B31</color>

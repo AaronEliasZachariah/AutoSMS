@@ -1,14 +1,11 @@
 package com.elias.autosms.worker
 
-import android.app.Activity
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
+import android.os.Build
 import android.telephony.SmsManager
 import android.util.Log
-import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -17,16 +14,14 @@ import com.elias.autosms.data.GroupResolver
 import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.data.SmsScheduleDatabase
+import com.elias.autosms.receiver.SmsSentCallbackRegistry
+import com.elias.autosms.receiver.SmsSentReceiver
 import com.elias.autosms.utils.AppPrefs
 import com.elias.autosms.utils.SmsFallbackNotifier
 import com.elias.autosms.utils.SmsPermission
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -34,12 +29,11 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         private const val TAG = "SmsWorker"
         /** Total runs (first + retries) before we give up on recipients that failed. */
         const val MAX_ATTEMPTS = 3
-        /** Gap between consecutive recipients of one schedule (carrier throttling). */
-        const val SEND_DELAY_MS = 1_000L
-        /** How long to wait for the radio's "sent" callbacks for one recipient. */
-        private const val SENT_CALLBACK_TIMEOUT_MS = 60_000L
+        /** Brief gap between handing consecutive recipients to SmsManager (carrier throttling). */
+        const val SEND_DELAY_MS = BatchSmsSender.DEFAULT_DISPATCH_DELAY_MS
+        /** Overall timeout waiting for the radio's SENT callbacks across the whole batch. */
+        const val SENT_CALLBACK_TIMEOUT_MS = BatchSmsSender.DEFAULT_OVERALL_TIMEOUT_MS
         private const val PROGRESS_PREFS = "sms_send_progress"
-        private const val ACTION_SENT_PREFIX = "com.elias.autosms.SMS_SENT."
     }
 
     private val progressPrefs by lazy {
@@ -122,57 +116,93 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 return Result.success()
             }
 
-            // Send one individual SMS per recipient (never a group MMS). A failure for one
-            // number doesn't stop the others.
-            val failed = mutableListOf<Recipient>()
-            val unsent = mutableListOf<Recipient>()
-            for ((index, r) in pending.withIndex()) {
-                // Pause between recipients so carriers don't throttle a burst of texts.
-                if (index > 0) delay(SEND_DELAY_MS)
-                val outcome = try {
-                    sendAndAwait(scheduleId, index, r, schedule.messageFor(r.name))
-                } catch (e: SecurityException) {
-                    // Permission revoked mid-run: everyone not yet sent gets a tap-to-send instead.
-                    Log.e(TAG, "SMS permission lost mid-send, falling back to notification", e)
-                    unsent += pending.drop(index)
-                    break
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "Send failed for one recipient of $scheduleId", e)
-                    false
-                }
-                if (!outcome) failed += r
+            // Per-attempt nonce ensures a delayed SENT callback or PendingIntent from an earlier
+            // attempt or pre-process-death run cannot collide with this run's shifted indices.
+            val runNonce = "${runAttemptCount}_${java.util.UUID.randomUUID().toString().take(8)}"
+
+            // Send one individual SMS per recipient (never a group MMS). Hand all recipients to
+            // SmsManager back-to-back, then await all SENT callbacks together under one timeout.
+            val showProgress = recipients.size >= 2
+            if (showProgress) {
+                SmsFallbackNotifier.notifySendProgress(
+                        applicationContext,
+                        scheduleId,
+                        alreadySent.size,
+                        recipients.size
+                )
             }
+            val batchResult = BatchSmsSender.sendBatch(
+                    pending = pending,
+                    messageFor = { r -> schedule.messageFor(r.name) },
+                    markSent = { number, sent -> markSent(scheduleId, number, sent) },
+                    sendToRadio = { recipientIndex, recipient, message, onPartResult ->
+                        dispatchToRadio(runNonce, recipientIndex, recipient, message, onPartResult)
+                    },
+                    cleanupRecipient = { recipientIndex ->
+                        SmsSentCallbackRegistry.unregister(callbackToken(runNonce, recipientIndex))
+                    },
+                    dispatchDelayMs = SEND_DELAY_MS,
+                    overallTimeoutMs = SENT_CALLBACK_TIMEOUT_MS,
+                    onHandoffProgress = { handedOffNow, _ ->
+                        if (showProgress) {
+                            SmsFallbackNotifier.notifySendProgress(
+                                    applicationContext,
+                                    scheduleId,
+                                    alreadySent.size + handedOffNow,
+                                    recipients.size
+                            )
+                        }
+                    },
+                    onLog = { msg -> Log.d(TAG, "Schedule $scheduleId: $msg") }
+            )
+
+            val failed = batchResult.failed
+            val unsent = batchResult.unsent
 
             if (unsent.isNotEmpty()) {
-                deliverViaNotification(schedule, unsent, recipients)
+                if (deliverViaNotification(schedule, unsent, recipients)) {
+                    smsSentSuccessfully = true
+                }
             }
 
-            val sentNow = pending.filter { it !in failed && it !in unsent }
-            val everSent = recipients.filter { it.number in alreadySent || it in sentNow }
+            val everSent = recipients.filter { it.number in alreadySent || it in batchResult.sent }
 
             if (failed.isNotEmpty() && unsent.isEmpty() && runAttemptCount < MAX_ATTEMPTS - 1) {
                 // Retry only the failed numbers: the ones that went out are in the
                 // progress record, so the retry skips them.
+                if (showProgress) SmsFallbackNotifier.cancelSendProgress(applicationContext, scheduleId)
                 Log.w(TAG, "Schedule $scheduleId: ${failed.size} recipient(s) failed, will retry")
                 return Result.retry()
             }
 
             clearProgress(scheduleId)
-            Log.d(TAG, "Schedule $scheduleId sent to ${everSent.size}/${recipients.size}")
+            Log.d(
+                    TAG,
+                    "Schedule $scheduleId finished: sent=${everSent.size}/${recipients.size}, " +
+                            "failed=${failed.size}, unsent=${unsent.size}, timedOut=${batchResult.timedOut.size}"
+            )
 
             if (everSent.isNotEmpty()) {
                 smsSentSuccessfully = true
                 AppPrefs.recordSuccessfulSend(applicationContext)
             }
-            if (schedule.notifyOnSend || failed.isNotEmpty()) {
+            if (showProgress) {
+                SmsFallbackNotifier.notifySendFinished(
+                        applicationContext,
+                        schedule,
+                        everSent,
+                        failed,
+                        recipients.size
+                )
+            } else if ((schedule.notifyOnSend && everSent.isNotEmpty()) || failed.isNotEmpty()) {
                 SmsFallbackNotifier.notifySent(applicationContext, schedule, everSent, failed)
             }
             if (everSent.isEmpty() && unsent.isEmpty()) Result.failure() else Result.success()
         } catch (e: CancellationException) {
+            if (scheduleId != -1L) SmsFallbackNotifier.cancelSendProgress(applicationContext, scheduleId)
             throw e
         } catch (e: Exception) {
+            if (scheduleId != -1L) SmsFallbackNotifier.cancelSendProgress(applicationContext, scheduleId)
             Log.e(TAG, "Error running schedule $scheduleId", e)
             if (runAttemptCount < MAX_ATTEMPTS - 1) Result.retry() else Result.failure()
         } finally {
@@ -265,16 +295,24 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
     private fun clearProgress(scheduleId: Long) =
             progressPrefs.edit(commit = true) { remove(progressKey(scheduleId)) }
 
+    private fun callbackToken(runNonce: String, recipientIndex: Int) = "$id:$runNonce:$recipientIndex"
+
     /**
-     * Sends one SMS (single or multipart) and waits for the radio's sent callbacks.
-     * The number is recorded as sent BEFORE waiting, so if the process dies mid-wait a
-     * rerun skips it (we prefer a possible miss over a duplicate). A callback that never
-     * arrives (some OEMs) is treated as sent for the same reason.
-     * @return false only if the radio reported a failure for any part.
+     * Registers a callback for [recipientIndex] in [SmsSentCallbackRegistry] and hands one SMS
+     * (single or multipart) to [SmsManager] using an explicit manifest-declared receiver and a
+     * unique PendingIntent requestCode per recipient+part.
+     *
+     * @return the number of message parts handed to the radio.
      */
-    private suspend fun sendAndAwait(scheduleId: Long, index: Int, r: Recipient, message: String): Boolean {
+    private fun dispatchToRadio(
+            runNonce: String,
+            recipientIndex: Int,
+            r: Recipient,
+            message: String,
+            onPartResult: (partIndex: Int, resultCode: Int) -> Unit
+    ): Int {
         val smsManager =
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     applicationContext.getSystemService(SmsManager::class.java)
                 } else {
                     @Suppress("DEPRECATION") SmsManager.getDefault()
@@ -282,52 +320,29 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         val parts = smsManager.divideMessage(message)
         val partCount = parts.size.coerceAtLeast(1)
 
-        // Unique action per send, delivered only to this app (explicit package and a
-        // non-exported runtime receiver).
-        val action = ACTION_SENT_PREFIX + id + "." + index
-        val results = ConcurrentHashMap<Int, Int>()
-        val done = CompletableDeferred<Unit>()
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                results[intent.getIntExtra("part", 0)] = resultCode
-                if (results.size >= partCount) done.complete(Unit)
-            }
-        }
-        ContextCompat.registerReceiver(
-                applicationContext, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        try {
-            val sentIntents = ArrayList<PendingIntent>(partCount)
-            for (part in 0 until partCount) {
-                sentIntents += PendingIntent.getBroadcast(
-                        applicationContext,
-                        part,
-                        Intent(action).setPackage(applicationContext.packageName).putExtra("part", part),
-                        PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
-                )
-            }
-            if (parts.size <= 1) {
-                smsManager.sendTextMessage(r.number, null, message, sentIntents[0], null)
-            } else {
-                smsManager.sendMultipartTextMessage(r.number, null, parts, sentIntents, null)
-            }
-            markSent(scheduleId, r.number, true)
+        val token = callbackToken(runNonce, recipientIndex)
+        SmsSentCallbackRegistry.register(token, onPartResult)
 
-            val completed = withTimeoutOrNull(SENT_CALLBACK_TIMEOUT_MS) { done.await() } != null
-            if (!completed) {
-                Log.w(TAG, "No sent callback for one recipient of $scheduleId; assuming handed off")
-            }
-            val ok = results.values.all { it == Activity.RESULT_OK }
-            if (!ok) {
-                Log.w(TAG, "Radio reported failure for one recipient of $scheduleId: ${results.values}")
-                markSent(scheduleId, r.number, false)
-            }
-            return ok
-        } finally {
-            try {
-                applicationContext.unregisterReceiver(receiver)
-            } catch (_: IllegalArgumentException) {
-            }
+        val sentIntents = ArrayList<PendingIntent>(partCount)
+        for (part in 0 until partCount) {
+            val intent =
+                    Intent(applicationContext, SmsSentReceiver::class.java).apply {
+                        action = "${SmsSentReceiver.ACTION_SMS_SENT}.$id.$runNonce.$recipientIndex.$part"
+                        putExtra(SmsSentReceiver.EXTRA_TOKEN, token)
+                        putExtra(SmsSentReceiver.EXTRA_PART, part)
+                    }
+            sentIntents += PendingIntent.getBroadcast(
+                    applicationContext,
+                    SmsSentCallbackRegistry.nextRequestCode(),
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
         }
+        if (parts.size <= 1) {
+            smsManager.sendTextMessage(r.number, null, message, sentIntents[0], null)
+        } else {
+            smsManager.sendMultipartTextMessage(r.number, null, parts, sentIntents, null)
+        }
+        return partCount
     }
 }

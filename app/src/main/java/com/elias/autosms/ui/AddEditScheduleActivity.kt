@@ -1,15 +1,19 @@
 package com.elias.autosms.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -17,7 +21,6 @@ import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
@@ -27,18 +30,33 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
 import com.elias.autosms.R
+import com.elias.autosms.data.ContactGroup
+import com.elias.autosms.data.GroupColours
+import com.elias.autosms.data.GroupMember
 import com.elias.autosms.data.GroupWithCount
 import com.elias.autosms.data.MergeTags
 import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.data.SmsScheduleDatabase
 import com.elias.autosms.databinding.ActivityAddEditScheduleBinding
+import com.elias.autosms.databinding.ItemGroupBinding
+import com.elias.autosms.databinding.ItemGroupMemberBinding
+import com.elias.autosms.databinding.SheetGroupEditorBinding
+import com.elias.autosms.databinding.SheetGroupPickerBinding
 import com.elias.autosms.viewmodel.AddEditScheduleViewModel
 import com.elias.autosms.viewmodel.AddEditScheduleViewModelFactory
 import com.elias.autosms.viewmodel.SaveResult
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.datepicker.MaterialDatePicker
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
 import java.text.SimpleDateFormat
@@ -60,6 +78,12 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private var selectedGroupId: Long? = null
     private var groupsLoaded = false
     private var firstMemberName: String? = null
+
+    // Active bottom sheets and optional contact-picker callback for the inline group editor.
+    private var activePickerSheet: BottomSheetDialog? = null
+    private var activeEditorSheet: BottomSheetDialog? = null
+    private var pendingSheetContactHandler: ((name: String, number: String) -> Unit)? = null
+    private var wantGroupMode = false
 
     // time selection - default to 9:00 am
     private var selectedHour = 9
@@ -107,7 +131,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
         handleIntent()
     }
 
-    // Groups may have been created/edited on the Groups screen while we were away.
+    // Refresh groups in case anything changed while away.
     override fun onResume() {
         super.onResume()
         loadGroups()
@@ -120,6 +144,11 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
     private fun cleanupResources() {
         recipients.clear()
+        pendingSheetContactHandler = null
+        activePickerSheet?.dismiss()
+        activePickerSheet = null
+        activeEditorSheet?.dismiss()
+        activeEditorSheet = null
     }
 
     private fun setupViewModel() {
@@ -180,19 +209,27 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
         binding.toggleGroupContactType.check(R.id.buttonContactMode)
 
-        // People vs saved group
+        // People vs saved group (inline picker/editor — no separate Groups page).
         binding.toggleSendTo.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (isChecked) {
+                if (checkedId == R.id.buttonSendGroup && groupsLoaded && groups.isEmpty()) {
+                    binding.toggleSendTo.check(R.id.buttonSendPeople)
+                    return@addOnButtonCheckedListener
+                }
                 sendToGroup = checkedId == R.id.buttonSendGroup
+                if (sendToGroup) wantGroupMode = true else if (groupsLoaded) wantGroupMode = false
                 applySendToMode()
             }
         }
         binding.toggleSendTo.check(R.id.buttonSendPeople)
-        binding.autoCompleteGroup.setOnItemClickListener { _, _, position, _ ->
-            selectedGroupId = groups.getOrNull(position)?.id
-            refreshGroupInfo()
+        updateGroupToggleAvailability()
+        binding.cardSelectedGroup.setOnClickListener { showGroupPickerSheet() }
+        binding.buttonCreateFirstGroup.setOnClickListener { showGroupEditorSheet(null) }
+        binding.buttonCreateGroup.setOnClickListener { showGroupEditorSheet(null) }
+        binding.buttonEditGroup.setOnClickListener {
+            val selected = groups.firstOrNull { it.id == selectedGroupId }
+            if (selected != null) showGroupEditorSheet(selected.toGroup())
         }
-        binding.buttonManageGroups.setOnClickListener { startActivity(GroupsActivity.intent(this)) }
         binding.editTextMessage.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -340,7 +377,10 @@ class AddEditScheduleActivity : AppCompatActivity() {
             renderRecipients()
             if (schedule.groupId != null) {
                 selectedGroupId = schedule.groupId
-                binding.toggleSendTo.check(R.id.buttonSendGroup)
+                wantGroupMode = true
+                if (!groupsLoaded || groups.isNotEmpty()) {
+                    binding.toggleSendTo.check(R.id.buttonSendGroup)
+                }
             }
             binding.switchNotifyOnSend.isChecked = schedule.notifyOnSend
 
@@ -383,7 +423,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
         val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
         try {
             contactPickerLauncher.launch(intent)
-        } catch (e: android.content.ActivityNotFoundException) {
+        } catch (e: ActivityNotFoundException) {
             Toast.makeText(this, getString(R.string.error_contact_details), Toast.LENGTH_SHORT).show()
         }
     }
@@ -407,7 +447,12 @@ class AddEditScheduleActivity : AppCompatActivity() {
                         val phoneNumber = cursor.getString(numberIndex)
 
                         if (!phoneNumber.isNullOrBlank()) {
-                            addRecipient(Recipient(contactName ?: phoneNumber, phoneNumber))
+                            val sheetHandler = pendingSheetContactHandler
+                            if (sheetHandler != null) {
+                                sheetHandler(contactName.orEmpty(), phoneNumber)
+                            } else {
+                                addRecipient(Recipient(contactName ?: phoneNumber, phoneNumber))
+                            }
                         }
                     } else {
                         Toast.makeText(
@@ -624,9 +669,9 @@ class AddEditScheduleActivity : AppCompatActivity() {
                         groupId = groupId
                 )
 
-        if (recipientCount > GroupDetailActivity.LARGE_GROUP) {
+        if (recipientCount > GroupColours.LARGE_GROUP_THRESHOLD) {
             // Carrier charges/limits: make the user confirm before we commit to it.
-            AlertDialog.Builder(this)
+            MaterialAlertDialogBuilder(this)
                     .setTitle(getString(R.string.many_recipients_title, recipientCount))
                     .setMessage(R.string.many_recipients_message)
                     .setPositiveButton(R.string.many_recipients_continue) { _, _ -> persist(schedule) }
@@ -646,35 +691,94 @@ class AddEditScheduleActivity : AppCompatActivity() {
         }
     }
 
-    // ---- send to: people / group ----
+    // ---- send to: people / group (inline picker & editor) ----
+
+    private fun updateGroupToggleAvailability() {
+        val hasGroups = groups.isNotEmpty()
+        val groupButton = binding.buttonSendGroup
+        groupButton.isEnabled = hasGroups
+        groupButton.isClickable = hasGroups
+        groupButton.alpha = if (hasGroups) 1.0f else 0.38f
+
+        // Show the clear, separate "Create group" CTA whenever there are no saved groups.
+        binding.layoutNoGroupsCta.visibility = if (groupsLoaded && !hasGroups) View.VISIBLE else View.GONE
+    }
 
     private fun applySendToMode() {
-        binding.layoutPeopleSection.visibility = if (sendToGroup) View.GONE else View.VISIBLE
-        binding.layoutGroupSection.visibility = if (sendToGroup) View.VISIBLE else View.GONE
+        val showGroup = sendToGroup && groups.isNotEmpty()
+        binding.layoutPeopleSection.visibility = if (showGroup) View.GONE else View.VISIBLE
+        binding.layoutGroupSection.visibility = if (showGroup) View.VISIBLE else View.GONE
         refreshGroupInfo()
         updateMergePreview()
     }
 
-    private fun loadGroups() {
+    private fun loadGroups(selectGroupId: Long? = null, forceGroupMode: Boolean = false) {
         lifecycleScope.launch {
             val dao = SmsScheduleDatabase.getDatabase(this@AddEditScheduleActivity).groupDao()
             groups = dao.getGroupsWithCount()
             groupsLoaded = true
-            binding.autoCompleteGroup.setAdapter(
-                    ArrayAdapter(this@AddEditScheduleActivity, android.R.layout.simple_dropdown_item_1line, groups.map { it.name })
-            )
+            if (selectGroupId != null) selectedGroupId = selectGroupId
+            updateGroupToggleAvailability()
+
+            if (groups.isEmpty()) {
+                selectedGroupId = null
+                firstMemberName = null
+                lastPreviewGroupId = null
+                if (sendToGroup || binding.toggleSendTo.checkedButtonId == R.id.buttonSendGroup) {
+                    sendToGroup = false
+                    binding.toggleSendTo.check(R.id.buttonSendPeople)
+                }
+                applySendToMode()
+                return@launch
+            }
+
+            if (forceGroupMode || wantGroupMode) {
+                sendToGroup = true
+                wantGroupMode = true
+                if (binding.toggleSendTo.checkedButtonId != R.id.buttonSendGroup) {
+                    binding.toggleSendTo.check(R.id.buttonSendGroup)
+                }
+            }
+
             val selected = groups.firstOrNull { it.id == selectedGroupId }
-            binding.autoCompleteGroup.setText(selected?.name.orEmpty(), false)
-            firstMemberName = selected?.let { dao.getMembers(it.id).firstOrNull { m -> m.number.isNotBlank() }?.displayName }
+            firstMemberName = selected?.let {
+                dao.getMembers(it.id).firstOrNull { m -> m.number.isNotBlank() }?.displayName
+            }
             lastPreviewGroupId = selected?.id
-            refreshGroupInfo()
-            updateMergePreview()
+            applySendToMode()
         }
     }
 
+    private fun memberCountText(count: Int): String = when (count) {
+        0 -> getString(R.string.group_member_count_none)
+        1 -> getString(R.string.group_member_count_one)
+        else -> getString(R.string.group_member_count, count)
+    }
+
     private fun refreshGroupInfo() {
-        if (!sendToGroup) return
         val selected = groups.firstOrNull { it.id == selectedGroupId }
+        if (selected != null) {
+            binding.viewSelectedGroupColour.visibility = View.VISIBLE
+            binding.viewSelectedGroupColour.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(selected.colour)
+            }
+            binding.textSelectedGroupName.text = selected.name
+            binding.textSelectedGroupCount.visibility = View.VISIBLE
+            binding.textSelectedGroupCount.text = memberCountText(selected.memberCount)
+            binding.buttonEditGroup.isEnabled = true
+            binding.buttonEditGroup.alpha = 1.0f
+        } else {
+            binding.viewSelectedGroupColour.visibility = View.GONE
+            binding.textSelectedGroupName.text = getString(R.string.group_pick_none)
+            binding.textSelectedGroupCount.visibility = View.GONE
+            binding.buttonEditGroup.isEnabled = false
+            binding.buttonEditGroup.alpha = 0.4f
+        }
+
+        binding.textGroupSpacingNote.visibility =
+                if (sendToGroup && selected != null && selected.memberCount >= 2) View.VISIBLE else View.GONE
+        if (!sendToGroup) return
         binding.textGroupInfo.text = when {
             !groupsLoaded -> ""
             selected != null -> when (selected.memberCount) {
@@ -695,6 +799,288 @@ class AddEditScheduleActivity : AppCompatActivity() {
             }
         }
         updateMergePreview()
+    }
+
+    private fun showGroupPickerSheet() {
+        if (groups.isEmpty()) {
+            showGroupEditorSheet(null)
+            return
+        }
+        activePickerSheet?.dismiss()
+        val sheet = BottomSheetDialog(this, R.style.ThemeOverlay_AutoSMS_BottomSheetDialog)
+        activePickerSheet = sheet
+        val sheetBinding = SheetGroupPickerBinding.inflate(layoutInflater)
+        sheet.setContentView(sheetBinding.root)
+        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        sheet.behavior.skipCollapsed = true
+
+        val adapter = GroupPickerAdapter(
+                selectedId = selectedGroupId,
+                memberCountFormatter = ::memberCountText,
+                onSelect = { group ->
+                    selectedGroupId = group.id
+                    wantGroupMode = true
+                    sendToGroup = true
+                    sheet.dismiss()
+                    refreshGroupInfo()
+                },
+                onEdit = { group ->
+                    sheet.dismiss()
+                    showGroupEditorSheet(group.toGroup())
+                },
+                onDelete = { group ->
+                    confirmDeleteGroup(group) {
+                        sheet.dismiss()
+                    }
+                }
+        )
+        sheetBinding.recyclerPickerGroups.layoutManager = LinearLayoutManager(this)
+        sheetBinding.recyclerPickerGroups.adapter = adapter
+        adapter.submitList(groups)
+
+        sheetBinding.buttonPickerCreateGroup.setOnClickListener {
+            sheet.dismiss()
+            showGroupEditorSheet(null)
+        }
+        sheet.setOnDismissListener {
+            if (activePickerSheet === sheet) activePickerSheet = null
+        }
+        sheet.show()
+    }
+
+    /** Create ([existing] == null) or edit a group and its members inline in a modal bottom sheet. */
+    private fun showGroupEditorSheet(existing: ContactGroup?) {
+        activeEditorSheet?.dismiss()
+        val sheet = BottomSheetDialog(this, R.style.ThemeOverlay_AutoSMS_BottomSheetDialog)
+        activeEditorSheet = sheet
+        val d = SheetGroupEditorBinding.inflate(layoutInflater)
+        sheet.setContentView(d.root)
+        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        sheet.behavior.skipCollapsed = true
+
+        d.textSheetTitle.setText(
+                if (existing == null) R.string.group_editor_create_title
+                else R.string.group_editor_edit_title
+        )
+        existing?.let { d.editSheetGroupName.setText(it.name) }
+
+        var selectedColour = existing?.colour ?: GroupColours.PRESETS[0]
+        val swatches = mutableListOf<View>()
+        fun paintSwatches() {
+            swatches.forEachIndexed { i, v ->
+                val c = GroupColours.PRESETS[i]
+                v.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(c)
+                    if (c == selectedColour) setStroke(dp(3), getColor(R.color.swatch_selected_ring))
+                }
+            }
+        }
+        GroupColours.PRESETS.forEach { c ->
+            val swatch = View(this).apply {
+                layoutParams = ViewGroup.MarginLayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
+                contentDescription = getString(R.string.group_colour_label)
+                setOnClickListener {
+                    selectedColour = c
+                    paintSwatches()
+                }
+            }
+            swatches += swatch
+            d.layoutSheetColours.addView(swatch)
+        }
+        paintSwatches()
+
+        val draftMembers = mutableListOf<GroupMember>()
+        val originalMemberIds = mutableSetOf<Long>()
+
+        fun renderMembers() {
+            d.layoutSheetMembers.removeAllViews()
+            d.textSheetMemberCount.text = memberCountText(draftMembers.size)
+            d.textSheetMembersEmpty.visibility = if (draftMembers.isEmpty()) View.VISIBLE else View.GONE
+            val warn = draftMembers.size > GroupColours.LARGE_GROUP_THRESHOLD
+            d.textSheetLargeWarning.visibility = if (warn) View.VISIBLE else View.GONE
+            d.textSheetLargeWarning.text = getString(R.string.group_large_warning, GroupColours.LARGE_GROUP_THRESHOLD)
+
+            draftMembers.forEach { m ->
+                val row = ItemGroupMemberBinding.inflate(layoutInflater, d.layoutSheetMembers, false)
+                row.textMemberName.text = m.displayName
+                row.textMemberNumber.text = m.number
+                row.textMemberNumber.visibility = if (m.name.isBlank()) View.GONE else View.VISIBLE
+                row.buttonRemove.setOnClickListener {
+                    draftMembers.remove(m)
+                    renderMembers()
+                }
+                d.layoutSheetMembers.addView(row.root)
+            }
+        }
+
+        fun addDraftMember(name: String, number: String): Boolean {
+            val trimmed = number.trim()
+            val digits = trimmed.filter { it.isDigit() }
+            if (draftMembers.any { it.number.filter { c -> c.isDigit() } == digits }) {
+                Toast.makeText(this, R.string.recipient_already_added, Toast.LENGTH_SHORT).show()
+                return false
+            }
+            draftMembers += GroupMember(id = 0L, groupId = existing?.id ?: 0L, name = name.trim(), number = trimmed)
+            renderMembers()
+            return true
+        }
+
+        if (existing != null) {
+            lifecycleScope.launch {
+                val dao = SmsScheduleDatabase.getDatabase(this@AddEditScheduleActivity).groupDao()
+                val loaded = dao.getMembers(existing.id)
+                originalMemberIds += loaded.map { it.id }
+                draftMembers.clear()
+                draftMembers.addAll(loaded)
+                renderMembers()
+            }
+        } else {
+            renderMembers()
+        }
+
+        pendingSheetContactHandler = { name, number -> addDraftMember(name, number) }
+
+        d.buttonSheetAddContact.setOnClickListener { openContactPicker() }
+        d.buttonSheetAddNumber.setOnClickListener {
+            d.layoutInlineAddNumber.visibility = View.VISIBLE
+            d.inputLayoutInlineMemberNumber.error = null
+            d.editInlineMemberNumber.requestFocus()
+        }
+        d.buttonInlineCancel.setOnClickListener {
+            d.editInlineMemberName.setText("")
+            d.editInlineMemberNumber.setText("")
+            d.inputLayoutInlineMemberNumber.error = null
+            d.layoutInlineAddNumber.visibility = View.GONE
+        }
+        d.buttonInlineAdd.setOnClickListener {
+            val num = d.editInlineMemberNumber.text?.toString().orEmpty().trim()
+            if (!isValidPhoneNumber(num)) {
+                d.inputLayoutInlineMemberNumber.error = getString(R.string.please_enter_valid_phone_number)
+                return@setOnClickListener
+            }
+            if (addDraftMember(d.editInlineMemberName.text?.toString().orEmpty(), num)) {
+                d.editInlineMemberName.setText("")
+                d.editInlineMemberNumber.setText("")
+                d.inputLayoutInlineMemberNumber.error = null
+                d.layoutInlineAddNumber.visibility = View.GONE
+            } else {
+                d.inputLayoutInlineMemberNumber.error = getString(R.string.recipient_already_added)
+            }
+        }
+
+        if (existing != null) {
+            d.buttonSheetDelete.visibility = View.VISIBLE
+            d.buttonSheetDelete.setOnClickListener {
+                val match = groups.firstOrNull { it.id == existing.id }
+                        ?: GroupWithCount(existing.id, existing.name, existing.colour, existing.createdAt, draftMembers.size)
+                confirmDeleteGroup(match) { sheet.dismiss() }
+            }
+        }
+
+        d.buttonSheetCancel.setOnClickListener { sheet.dismiss() }
+        d.buttonSheetSave.setOnClickListener {
+            val name = d.editSheetGroupName.text?.toString().orEmpty().trim()
+            if (name.isEmpty()) {
+                d.inputLayoutSheetGroupName.error = getString(R.string.group_name_required)
+                return@setOnClickListener
+            }
+            d.inputLayoutSheetGroupName.error = null
+            d.buttonSheetSave.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val dao = SmsScheduleDatabase.getDatabase(this@AddEditScheduleActivity).groupDao()
+                    val groupId = if (existing == null) {
+                        val newId = dao.insertGroup(ContactGroup(name = name, colour = selectedColour))
+                        draftMembers.forEach { m ->
+                            dao.insertMember(GroupMember(groupId = newId, name = m.name, number = m.number))
+                        }
+                        newId
+                    } else {
+                        dao.updateGroup(existing.copy(name = name, colour = selectedColour))
+                        val keptIds = draftMembers.filter { it.id != 0L }.map { it.id }.toSet()
+                        originalMemberIds.filter { it !in keptIds }.forEach { dao.deleteMember(it) }
+                        draftMembers.filter { it.id == 0L }.forEach { m ->
+                            dao.insertMember(GroupMember(groupId = existing.id, name = m.name, number = m.number))
+                        }
+                        existing.id
+                    }
+                    sheet.dismiss()
+                    loadGroups(selectGroupId = groupId, forceGroupMode = true)
+                } catch (e: Exception) {
+                    d.buttonSheetSave.isEnabled = true
+                    Toast.makeText(this@AddEditScheduleActivity, R.string.group_error, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        sheet.setOnDismissListener {
+            if (activeEditorSheet === sheet) {
+                activeEditorSheet = null
+                pendingSheetContactHandler = null
+            }
+        }
+        sheet.show()
+    }
+
+    private fun confirmDeleteGroup(group: GroupWithCount, onDeleted: () -> Unit = {}) {
+        lifecycleScope.launch {
+            val dao = SmsScheduleDatabase.getDatabase(this@AddEditScheduleActivity).groupDao()
+            val using = dao.countSchedulesUsing(group.id)
+            val message = if (using > 0) getString(R.string.group_delete_confirm_schedules, group.name, using)
+                          else getString(R.string.group_delete_confirm, group.name)
+            MaterialAlertDialogBuilder(this@AddEditScheduleActivity)
+                    .setTitle(R.string.group_delete_title)
+                    .setMessage(message)
+                    .setPositiveButton(R.string.delete_button) { _, _ ->
+                        lifecycleScope.launch {
+                            dao.deleteGroup(group.id)
+                            Toast.makeText(this@AddEditScheduleActivity, R.string.group_deleted, Toast.LENGTH_SHORT).show()
+                            if (selectedGroupId == group.id) selectedGroupId = null
+                            onDeleted()
+                            loadGroups()
+                        }
+                    }
+                    .setNegativeButton(R.string.cancel_button, null)
+                    .show()
+        }
+    }
+
+    private fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private class GroupPickerAdapter(
+            private val selectedId: Long?,
+            private val memberCountFormatter: (Int) -> String,
+            private val onSelect: (GroupWithCount) -> Unit,
+            private val onEdit: (GroupWithCount) -> Unit,
+            private val onDelete: (GroupWithCount) -> Unit
+    ) : ListAdapter<GroupWithCount, GroupPickerAdapter.VH>(object : DiffUtil.ItemCallback<GroupWithCount>() {
+        override fun areItemsTheSame(a: GroupWithCount, b: GroupWithCount) = a.id == b.id
+        override fun areContentsTheSame(a: GroupWithCount, b: GroupWithCount) = a == b
+    }) {
+        class VH(val binding: ItemGroupBinding) : RecyclerView.ViewHolder(binding.root)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+                VH(ItemGroupBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val g = getItem(position)
+            val isSelected = g.id == selectedId
+            holder.binding.textGroupName.text = g.name
+            holder.binding.textGroupCount.text = memberCountFormatter(g.memberCount)
+            holder.binding.viewColour.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(g.colour)
+            }
+            val strokeAttr = if (isSelected) androidx.appcompat.R.attr.colorPrimary
+                             else com.google.android.material.R.attr.colorOutlineVariant
+            holder.binding.cardGroupItem.strokeColor = MaterialColors.getColor(holder.binding.cardGroupItem, strokeAttr)
+            holder.binding.cardGroupItem.strokeWidth =
+                    ((if (isSelected) 2 else 1) * holder.binding.root.resources.displayMetrics.density).toInt()
+            holder.binding.cardGroupItem.setOnClickListener { onSelect(g) }
+            holder.binding.buttonRename.setOnClickListener { onEdit(g) }
+            holder.binding.buttonDelete.setOnClickListener { onDelete(g) }
+        }
     }
 
     private var lastPreviewGroupId: Long? = null
@@ -781,11 +1167,18 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private fun renderRecipients() {
         val group = binding.chipGroupRecipients
         group.removeAllViews()
+        val bg = MaterialColors.getColor(group, com.google.android.material.R.attr.colorSecondaryContainer)
+        val fg = MaterialColors.getColor(group, com.google.android.material.R.attr.colorOnSecondaryContainer)
         recipients.forEach { r ->
             val chip = Chip(this).apply {
                 text = if (r.name == r.number) r.number else "${r.name} (${r.number})"
                 isCloseIconVisible = true
                 closeIconContentDescription = getString(R.string.remove_recipient, r.name)
+                chipCornerRadius = dp(16).toFloat()
+                chipBackgroundColor = ColorStateList.valueOf(bg)
+                setTextColor(fg)
+                closeIconTint = ColorStateList.valueOf(fg)
+                chipStrokeWidth = 0f
                 setOnCloseIconClickListener {
                     recipients.remove(r)
                     renderRecipients()
@@ -796,6 +1189,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
         updateMergePreview()
         group.visibility = if (recipients.isEmpty()) View.GONE else View.VISIBLE
         binding.textSelectedContact.visibility = if (recipients.isEmpty()) View.VISIBLE else View.GONE
+        binding.textMultiRecipientSpacingNote.visibility = if (recipients.size >= 2) View.VISIBLE else View.GONE
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -809,7 +1203,10 @@ class AddEditScheduleActivity : AppCompatActivity() {
         super.onRestoreInstanceState(savedInstanceState)
         val saved = BundleCompat.getParcelableArrayList(savedInstanceState, STATE_RECIPIENTS, Recipient::class.java)
         selectedGroupId = if (savedInstanceState.containsKey(STATE_GROUP_ID)) savedInstanceState.getLong(STATE_GROUP_ID) else null
-        if (savedInstanceState.getBoolean(STATE_SEND_TO_GROUP)) binding.toggleSendTo.check(R.id.buttonSendGroup)
+        if (savedInstanceState.getBoolean(STATE_SEND_TO_GROUP)) {
+            wantGroupMode = true
+            if (!groupsLoaded || groups.isNotEmpty()) binding.toggleSendTo.check(R.id.buttonSendGroup)
+        }
         if (saved != null) {
             recipients.clear()
             recipients.addAll(saved)
