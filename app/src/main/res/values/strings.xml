@@ -5,7 +5,7 @@
     <string name="appbar_scrolling_view_behavior">com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior</string>
     
     <!-- New strings for phone number functionality -->
-    <string name="message">Message</string>
+    <string name="message">Message to send</string>
     <string name="contact">Contact</string>
     <string name="phone_number">Phone Number</string>
     <string name="enter_phone_number">Enter phone number</string>
@@ -50,7 +50,7 @@
     <!-- Add/Edit Schedule -->
     <string name="title_edit_schedule">Edit AutoSMS Schedule</string>
     <string name="title_add_schedule">Add AutoSMS Schedule</string>
-    <string name="when_label">When</string>
+    <string name="when_label">When to send automatically</string>
     <string name="date_label">Date</string>
     <string name="repeat_label">Repeat</string>
     <string name="options_label">Options</string>
@@ -95,9 +95,9 @@
 
 
     <!-- SEND_SMS prominent disclosure (shown before the system permission dialog) -->
-    <string name="disclosure_title">AutoSMS needs permission to send SMS</string>
-    <string name="disclosure_body">AutoSMS uses the SMS permission only to automate sending the messages you set up: when a schedule\'s trigger (the date, time and repeat rule you choose) is reached, it sends your message to the people you picked, without you having to open the app.</string>
-    <string name="disclosure_point_send">• Messages are sent only for schedules you create, and only while they are switched on.</string>
+    <string name="disclosure_title">Allow AutoSMS to send your automated texts</string>
+    <string name="disclosure_body">AutoSMS uses the SMS permission only to send the automated texts you set up. You choose the recipients, the message and the trigger – a date, time and repeat rule. When the trigger is reached, AutoSMS sends the SMS for you, even if the app is closed.</string>
+    <string name="disclosure_point_send">• SMS is sent only by automations you create, only while they are switched on, and only to the people you chose.</string>
     <string name="disclosure_point_never_read">• AutoSMS never reads your SMS messages. It doesn\'t access your contacts list: it only gets the name and number of a contact you pick yourself.</string>
     <string name="disclosure_point_no_data">• Your schedules are stored only on this device. AutoSMS has no servers and no internet access: the only thing that leaves your phone is the SMS itself, sent through your carrier to the recipient you chose.</string>
     <string name="disclosure_not_now_explainer">If you choose Not now, AutoSMS will remind you with a notification when a message is due, and open your SMS app with it ready to send in one tap.</string>
@@ -187,7 +187,7 @@
     <!-- Main screen polish -->
     <string name="main_section_schedules">Scheduled messages</string>
     <string name="main_empty_title">No schedules yet</string>
-    <string name="main_empty_subtitle">Tap the + button to create your first scheduled SMS.</string>
+    <string name="main_empty_subtitle">Tap + to choose a message, recipients and when to send it automatically.</string>
     <string name="main_fab_add">Add a scheduled SMS</string>
 
     <!-- Generic actions used across new screens -->
@@ -205,7 +205,7 @@
     <string name="groups_title">Groups</string>
     <string name="groups_fab_add">New group</string>
     <string name="groups_empty_title">No groups yet</string>
-    <string name="groups_empty_subtitle">Create a group to text several people at once.</string>
+    <string name="groups_empty_subtitle">Save a list of recipients to use in your scheduled texts.</string>
     <string name="create_a_group_link">Create a group</string>
     <string name="group_name_hint">Group name</string>
     <string name="group_name_required">Enter a group name</string>
@@ -241,7 +241,7 @@
     <string name="group_info_one">1 person. They get their own text, and the list is checked when the message sends.</string>
     <string name="group_info_empty">No people in this group yet. Nothing will be sent until you add some.</string>
     <string name="group_info_missing">The saved group no longer exists. Choose another group or create one.</string>
-    <string name="group_info_no_groups">No groups yet. Create one to message several people at once.</string>
+    <string name="group_info_no_groups">Create a group to save a list of recipients.</string>
     <string name="group_members_short_empty">No one added yet. Add from contacts or by number above.</string>
     <string name="group_editor_create_title">Create group</string>
     <string name="group_editor_edit_title">Edit group</string>
@@ -322,19 +322,11 @@
     <string name="perm_guide_extra_action_turn_off">Turn off</string>
     <string name="perm_guide_battery_prompt_title">Keep scheduled texts on time</string>
     <string name="perm_guide_battery_prompt_body">Allowing unrestricted battery helps AutoSMS send your scheduled texts reliably in the background.\n\n%1$s</string>
-    <string name="perm_guide_test_sms_toggle">Send a test text</string>
+    <string name="perm_guide_test_sms_toggle">Test automatic sending</string>
     <string name="perm_guide_test_sms_hint">Your phone number</string>
-    <string name="perm_guide_test_sms_send">Send</string>
+    <string name="perm_guide_test_sms_send">Schedule a test in 1 minute</string>
     <string name="perm_guide_test_sms_message">AutoSMS test text — scheduled sending is working.</string>
-    <string name="perm_guide_test_sms_sending">Sending test text…</string>
-    <string name="perm_guide_test_sms_sent">Test text sent ✓</string>
-    <string name="perm_guide_test_sms_no_service">Couldn\'t send: no mobile service.</string>
-    <string name="perm_guide_test_sms_radio_off">Couldn\'t send: airplane mode or radio is off.</string>
-    <string name="perm_guide_test_sms_limit">Couldn\'t send: SMS rate limit reached.</string>
-    <string name="perm_guide_test_sms_failed">Couldn\'t send test text. Check the number and SMS settings.</string>
-    <string name="perm_guide_test_sms_unavailable">SMS isn\'t available on this device (no active SIM or Wi-Fi-only tablet).</string>
-    <string name="perm_guide_test_sms_pick_sim">Pick a default SIM for SMS in Settings (or enable the fallback switch above) first.</string>
-    <string name="perm_guide_test_sms_timeout">No confirmation yet. Check if your phone showed an SMS confirmation prompt (e.g. Xiaomi/Oppo/realme).</string>
+    <string name="perm_guide_test_sms_failed">Could not schedule the test. Try again.</string>
     <string name="perm_guide_test_sms_invalid_number">Enter a valid phone number.</string>
 
     <!-- OEM headers -->
@@ -369,4 +361,5 @@
     <string name="perm_guide_battery_vivo">Choose Battery › Unrestricted, and enable Autostart.</string>
     <string name="perm_guide_battery_huawei_honor">Under App launch, manage manually (auto-launch &amp; background).</string>
     <string name="perm_guide_battery_generic">Choose Unrestricted or Don\'t optimize.</string>
+    <string name="perm_guide_test_sms_scheduled">Test scheduled. You can cancel it in the list.</string>
 </resources>

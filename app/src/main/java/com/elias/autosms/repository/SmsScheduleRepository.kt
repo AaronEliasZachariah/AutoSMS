@@ -38,7 +38,7 @@ class SmsScheduleRepository(private val context: Context) {
     }
 
     // insert uses default allowCatchUp = false (strict start time)
-    suspend fun insert(schedule: SmsSchedule): Long {
+    suspend fun insert(schedule: SmsSchedule, firstTrigger: Long? = null): Long {
         return withContext(Dispatchers.IO) {
             val normalized =
                     SmsScheduleManager.normalizeStartDateForFirstRun(
@@ -48,7 +48,7 @@ class SmsScheduleRepository(private val context: Context) {
             val id = smsScheduleDao.insert(normalized)
             val newSchedule = normalized.copy(id = id)
             if (newSchedule.isEnabled) {
-                smsScheduleManager.scheduleRepeatingWork(newSchedule)
+                smsScheduleManager.scheduleRepeatingWork(newSchedule, firstTrigger = firstTrigger)
             }
             id
         }

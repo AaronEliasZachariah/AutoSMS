@@ -34,7 +34,8 @@ class SmsScheduleManager(private val context: Context) {
             schedule: SmsSchedule,
             isRescheduleForNextInterval: Boolean = false,
             allowCatchUp: Boolean = false,
-            previousScheduledTime: Long = 0L
+            previousScheduledTime: Long = 0L,
+            firstTrigger: Long? = null
     ) {
         val now = System.currentTimeMillis()
         val effectiveNow =
@@ -45,7 +46,8 @@ class SmsScheduleManager(private val context: Context) {
                 }
 
         // figure out when the next occurrence should be
-        val triggerAtMillis =
+        val triggerAtMillis = firstTrigger ?:
+                getStoredAlarmTime(schedule.id).takeIf { !schedule.isRecurring && it > now } ?:
                 if (isHourlySchedule(schedule)) {
                     val lastSentAt = getLastSentTime(schedule.id)
                     val existingAlarm = getStoredAlarmTime(schedule.id)

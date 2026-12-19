@@ -106,6 +106,14 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private var originalCreatedAt: Long = System.currentTimeMillis()
     private var selectedDateMillis: Long = MaterialDatePicker.todayInUtcMilliseconds()
     private var optionsExpanded = false
+    private val saveDisclosure =
+            registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+                val schedule = pendingSchedule ?: return@registerForActivityResult
+                pendingSchedule = null
+                // Not now explicitly selects reminder mode.
+                confirmAndPersist(schedule, pendingRecipientCount)
+            }
+
     private var pendingSchedule: SmsSchedule? = null
     private var pendingRecipientCount: Int = 0
 
@@ -644,7 +652,11 @@ class AddEditScheduleActivity : AppCompatActivity() {
         if (!SmsPermission.isGranted(this)) {
             pendingSchedule = schedule
             pendingRecipientCount = recipientCount
-            SmsPermissionGuideSheet.show(supportFragmentManager)
+            if (!com.elias.autosms.utils.AppPrefs.hasCreatedFirstSchedule(this)) {
+                saveDisclosure.launch(Intent(this, PermissionDisclosureActivity::class.java))
+            } else {
+                SmsPermissionGuideSheet.show(supportFragmentManager)
+            }
             return
         }
         confirmAndPersist(schedule, recipientCount)
@@ -951,6 +963,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putParcelable("pendingSchedule", pendingSchedule)
+        outState.putInt("pendingCount", pendingRecipientCount)
         outState.putParcelableArrayList(STATE_RECIPIENTS, ArrayList(recipients))
         outState.putBoolean(STATE_SEND_TO_GROUP, sendToGroup)
         outState.putBoolean(STATE_OPTIONS_EXPANDED, optionsExpanded)
@@ -959,6 +973,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
+        pendingSchedule = BundleCompat.getParcelable(savedInstanceState, "pendingSchedule", SmsSchedule::class.java)
+        pendingRecipientCount = savedInstanceState.getInt("pendingCount")
         val saved = BundleCompat.getParcelableArrayList(savedInstanceState, STATE_RECIPIENTS, Recipient::class.java)
         selectedGroupId = if (savedInstanceState.containsKey(STATE_GROUP_ID)) savedInstanceState.getLong(STATE_GROUP_ID) else null
         optionsExpanded = savedInstanceState.getBoolean(STATE_OPTIONS_EXPANDED, false)

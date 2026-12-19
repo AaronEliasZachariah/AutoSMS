@@ -79,6 +79,14 @@ data class SmsSchedule(
     }
 
     companion object {
+        fun testInOneMinute(number: String, text: String, now: Long): SmsSchedule {
+            val at = java.util.Calendar.getInstance().apply { timeInMillis = now + 60_000L }
+            return SmsSchedule(contactName = number, phoneNumber = number, message = text,
+                    hour = at.get(java.util.Calendar.HOUR_OF_DAY), minute = at.get(java.util.Calendar.MINUTE),
+                    startDate = at.timeInMillis, createdAt = now, notifyOnSend = true,
+                    sendIfMissed = false, missedCutoffMinutes = 15)
+        }
+
 
         const val FREQUENCY_HOURLY = "Hourly"
         const val FREQUENCY_DAILY = "Daily"
