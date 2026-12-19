@@ -582,6 +582,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
     }
 
     private fun saveSchedule() {
+        // A second tap may land before the permission activity or confirmation is visible.
+        if (pendingSchedule != null || confirmation?.isShowing == true || viewModel.saving.value == true) return
         val message = binding.editTextMessage.text.toString().trim()
 
         val contactName: String

@@ -27,7 +27,6 @@ import androidx.test.espresso.matcher.ViewMatchers.withText
 import org.hamcrest.Matchers.not
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.rule.GrantPermissionRule
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
@@ -57,30 +56,22 @@ import com.google.android.material.R as MR
 @RunWith(AndroidJUnit4::class)
 class GroupsWalkthroughTest {
 
-    // Only permissions the app declares in its manifest can be granted (READ_CONTACTS is
-    // deliberately not declared: the contact picker uses ACTION_PICK).
-    private val permissions = buildList {
-        add(Manifest.permission.SEND_SMS)
-        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-    }.toTypedArray()
-
+    // Use reminder mode so fixture numbers can never reach a radio. Check before
+    // @Before and @After run, including on phones with existing schedules.
     @get:Rule
-    val grant: org.junit.rules.RuleChain = org.junit.rules.RuleChain
-            .outerRule(object : org.junit.rules.ExternalResource() {
-                override fun before() {
-                    // Fixture recipients must never reach a real radio. Skip before granting SMS.
-                    val ctx = instrumentation.targetContext
-                    org.junit.Assume.assumeFalse(ctx.packageManager.hasSystemFeature(
-                            android.content.pm.PackageManager.FEATURE_TELEPHONY))
-                    val db = SmsScheduleDatabase.getDatabase(ctx).openHelper.readableDatabase
-                    for (table in listOf("sms_schedules", "contact_groups")) {
-                        db.query("SELECT 1 FROM $table LIMIT 1").use {
-                            org.junit.Assume.assumeFalse(it.moveToFirst())
-                        }
-                    }
+    val emptyReminderInstall = object : org.junit.rules.ExternalResource() {
+        override fun before() {
+            val ctx = instrumentation.targetContext
+            org.junit.Assume.assumeFalse(ctx.checkSelfPermission(Manifest.permission.SEND_SMS) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED)
+            val db = SmsScheduleDatabase.getDatabase(ctx).openHelper.readableDatabase
+            for (table in listOf("sms_schedules", "contact_groups")) {
+                db.query("SELECT 1 FROM $table LIMIT 1").use {
+                    org.junit.Assume.assumeFalse(it.moveToFirst())
                 }
-            })
-            .around(GrantPermissionRule.grant(*permissions))
+            }
+        }
+    }
 
     private val groupName = "Walk Group"
     private val message = "Hi {name}"
@@ -126,6 +117,7 @@ class GroupsWalkthroughTest {
         // Pre-clear the launch-time system prompts so no dialog sits over the walkthrough:
         // "Alarms & reminders" (denied by default on API 34 for new installs) and the
         // battery-optimisation tip. Both are also dismissed below if they still appear.
+        if (Build.VERSION.SDK_INT >= 33) shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
         if (Build.VERSION.SDK_INT >= 31) shell("appops set $pkg SCHEDULE_EXACT_ALARM allow")
         shell("cmd deviceidle whitelist +$pkg")
     }
@@ -199,6 +191,10 @@ class GroupsWalkthroughTest {
         }
         pause()
 
+        // A double tap opens just one first-save disclosure. Keep SMS access off.
+        onView(withId(R.id.btnNotNow)).perform(click())
+        pause()
+
         // Schedule list shows the group chip.
         eventually { onView(allOf(withId(R.id.chipGroup), withText(groupName))).check(matches(isDisplayed())) }
         onView(withText(message)).check(matches(isDisplayed()))
@@ -226,13 +222,11 @@ class GroupsWalkthroughTest {
         pause()
     }
 
-    /** Dismiss the exact-alarm explainer / battery tip ("Later") if either is still shown. */
     private fun dismissStartupPrompts() {
-        repeat(2) {
-            if (attempt { onView(withText(R.string.later)).inRoot(isDialog()).perform(click()) }) pause()
+        if (resumedActivity() is PermissionDisclosureActivity) {
+            onView(withId(R.id.btnNotNow)).perform(click())
+            pause()
         }
-        // With SEND_SMS pre-granted the disclosure is skipped; pass it if it shows anyway.
-        if (attempt { onView(withText(R.string.disclosure_continue)).perform(scrollTo(), click()) }) pause()
     }
 
     /**
