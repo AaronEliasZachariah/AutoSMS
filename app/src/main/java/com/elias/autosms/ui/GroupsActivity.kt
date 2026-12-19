@@ -174,6 +174,10 @@ class GroupsActivity : AppCompatActivity() {
         activeEditorSheet = sheet
         val d = SheetGroupEditorBinding.inflate(layoutInflater)
         sheet.setContentView(d.root)
+        d.root.applySheetInsets()
+        d.buttonSheetAddContact.stackRowIfNeeded()
+        d.buttonInlineAdd.stackRowIfNeeded()
+        d.buttonSheetSave.stackRowIfNeeded()
         sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         sheet.behavior.skipCollapsed = true
 
@@ -229,7 +233,8 @@ class GroupsActivity : AppCompatActivity() {
 
             draftMembers.forEach { m ->
                 val row = ItemGroupMemberBinding.inflate(layoutInflater, d.layoutSheetMembers, false)
-                row.textMemberName.text = m.displayName
+                row.textMemberName.textDirection = if (m.name.isBlank()) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_FIRST_STRONG
+            row.textMemberName.text = m.displayName
                 row.textMemberNumber.text = m.number
                 row.textMemberNumber.visibility = if (m.name.isBlank()) View.GONE else View.VISIBLE
                 row.buttonRemove.setOnClickListener {

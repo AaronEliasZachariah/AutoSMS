@@ -38,6 +38,7 @@
 
             <TextView
                 android:id="@+id/textMemberNumber"
+                android:textDirection="ltr"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:textAppearance="?attr/textAppearanceBodySmall"

@@ -133,6 +133,7 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
             }
         }
 
+        binding.root.applySheetInsets()
         binding.buttonAllowSms.setOnClickListener {
             rationaleBefore = shouldShowRequestPermissionRationale(Manifest.permission.SEND_SMS)
             smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)

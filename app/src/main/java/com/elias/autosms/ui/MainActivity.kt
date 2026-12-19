@@ -226,6 +226,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Setup RecyclerView with adapter for displaying schedules
+    private val header by lazy {
+        com.elias.autosms.databinding.ItemScheduleHeaderBinding.inflate(layoutInflater, binding.recyclerView, false)
+    }
+
     private fun setupRecyclerView() {
         adapter =
                 SmsScheduleAdapter(
@@ -248,16 +252,21 @@ class MainActivity : AppCompatActivity() {
                 )
 
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
-        binding.recyclerView.adapter = adapter
-        // Do not call setHasFixedSize(true): recyclerView is wrap_content inside a
-        // NestedScrollView, so adapter updates must trigger requestLayout() to grow/shrink.
+        val top = object : androidx.recyclerview.widget.RecyclerView.Adapter<HeaderHolder>() {
+            override fun getItemCount() = 1
+            override fun onCreateViewHolder(parent: android.view.ViewGroup, type: Int) = HeaderHolder(header.root)
+            override fun onBindViewHolder(holder: HeaderHolder, position: Int) = Unit
+        }
+        binding.recyclerView.adapter = androidx.recyclerview.widget.ConcatAdapter(top, adapter)
     }
+
+    private class HeaderHolder(view: android.view.View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view)
 
     private fun setupReminderModeBanner() {
         val openGuide = { SmsPermissionGuideSheet.show(supportFragmentManager) }
-        binding.btnEnableAutoSend.setOnClickListener { openGuide() }
-        binding.cardReminderMode.setOnClickListener { openGuide() }
-        binding.btnDismissSmsBanner.setOnClickListener {
+        header.btnEnableAutoSend.setOnClickListener { openGuide() }
+        header.cardReminderMode.setOnClickListener { openGuide() }
+        header.btnDismissSmsBanner.setOnClickListener {
             bannerDismissedUntilLeave = true
             updateReminderModeBanner()
         }
@@ -265,22 +274,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateReminderModeBanner() {
         if (bannerDismissedUntilLeave) {
-            binding.cardReminderMode.visibility = android.view.View.GONE
+            header.cardReminderMode.visibility = android.view.View.GONE
             return
         }
         when (PermissionHealth.inspect(this).criticalBanner) {
             CriticalBannerState.SMS_OFF -> {
-                binding.textBannerTitle.setText(R.string.sms_off_banner_title)
-                binding.textBannerBody.setText(R.string.sms_off_banner_body)
-                binding.cardReminderMode.visibility = android.view.View.VISIBLE
+                header.textBannerTitle.setText(R.string.sms_off_banner_title)
+                header.textBannerBody.setText(R.string.sms_off_banner_body)
+                header.cardReminderMode.visibility = android.view.View.VISIBLE
             }
             CriticalBannerState.EXACT_ALARMS_OFF -> {
-                binding.textBannerTitle.setText(R.string.exact_alarms_banner_title)
-                binding.textBannerBody.setText(R.string.exact_alarms_banner_body)
-                binding.cardReminderMode.visibility = android.view.View.VISIBLE
+                header.textBannerTitle.setText(R.string.exact_alarms_banner_title)
+                header.textBannerBody.setText(R.string.exact_alarms_banner_body)
+                header.cardReminderMode.visibility = android.view.View.VISIBLE
             }
             CriticalBannerState.NONE -> {
-                binding.cardReminderMode.visibility = android.view.View.GONE
+                header.cardReminderMode.visibility = android.view.View.GONE
             }
         }
     }
@@ -336,7 +345,7 @@ class MainActivity : AppCompatActivity() {
                 .observe(this) { adapter.setGroups(it) }
         viewModel.allSchedules.observe(this) { schedules ->
             adapter.submitList(schedules)
-            binding.emptyView.visibility =
+            header.emptyView.visibility =
                     if (schedules.isEmpty()) {
                         android.view.View.VISIBLE
                     } else {
@@ -350,6 +359,7 @@ class MainActivity : AppCompatActivity() {
             val dialog = BottomSheetDialog(this).also { openDialog = it }
             val sheetView = layoutInflater.inflate(R.layout.dialog_sort_options, binding.root, false)
             dialog.setContentView(sheetView)
+            sheetView.applySheetInsets()
 
             val toggleOrder = sheetView.findViewById<MaterialButtonToggleGroup>(R.id.toggleOrder)
             val radioGroup = sheetView.findViewById<RadioGroup>(R.id.radioGroupCriteria)

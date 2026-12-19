@@ -3,7 +3,6 @@ package com.elias.autosms.ui
 import android.Manifest
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -58,10 +57,6 @@ class PermissionDisclosureActivity : AppCompatActivity() {
         binding.btnContinue.setOnClickListener { onContinue() }
         binding.btnNotNow.setOnClickListener { finishWith(false) }
 
-        // Predictive back: treat back the same as "Not now".
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = finishWith(false)
-        })
     }
 
     override fun onResume() {

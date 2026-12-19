@@ -132,6 +132,9 @@ class AddEditScheduleActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityAddEditScheduleBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        setSupportActionBar(binding.toolbar)
+        binding.buttonSelectDate.stackRowIfNeeded()
+        binding.buttonSave.stackRowIfNeeded()
 
         // Inset the ScrollView with margins, not padding. ScrollView ignores its own padding
         // when it scrolls a focused or requested child into view, so with the bars/keyboard as
@@ -789,6 +792,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
         activePickerSheet = sheet
         val sheetBinding = SheetGroupPickerBinding.inflate(layoutInflater)
         sheet.setContentView(sheetBinding.root)
+        sheetBinding.root.applySheetInsets()
         sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         sheet.behavior.skipCollapsed = true
 
@@ -933,7 +937,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
                 text = if (r.name == r.number) r.number else "${r.name} (${r.number})"
                 isCloseIconVisible = true
                 closeIconContentDescription = getString(R.string.remove_recipient, r.name)
-                chipCornerRadius = dp(16).toFloat()
+                textDirection = View.TEXT_DIRECTION_LTR
                 chipBackgroundColor = ColorStateList.valueOf(bg)
                 setTextColor(fg)
                 closeIconTint = ColorStateList.valueOf(fg)
