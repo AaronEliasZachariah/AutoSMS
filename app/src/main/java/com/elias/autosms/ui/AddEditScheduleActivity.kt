@@ -776,6 +776,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
             binding.buttonEditGroup.alpha = 0.4f
         }
 
+        binding.textGroupSpacingNote.visibility =
+                if (sendToGroup && selected != null && selected.memberCount >= 2) View.VISIBLE else View.GONE
         if (!sendToGroup) return
         binding.textGroupInfo.text = when {
             !groupsLoaded -> ""
@@ -1187,6 +1189,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
         updateMergePreview()
         group.visibility = if (recipients.isEmpty()) View.GONE else View.VISIBLE
         binding.textSelectedContact.visibility = if (recipients.isEmpty()) View.VISIBLE else View.GONE
+        binding.textMultiRecipientSpacingNote.visibility = if (recipients.size >= 2) View.VISIBLE else View.GONE
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

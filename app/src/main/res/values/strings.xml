@@ -120,9 +120,19 @@
     <string name="notify_on_send">Notify me when sent</string>
     <string name="notify_on_send_subtitle">Shows a notification each time this message is sent automatically.</string>
 
+    <!-- Multi-recipient / group send progress notification -->
+    <string name="send_progress_channel_name">Sending progress</string>
+    <string name="send_progress_channel_description">Shows quiet progress while sending a scheduled message to multiple people.</string>
+    <string name="send_progress_title">Sending to %1$d people…</string>
+    <string name="send_progress_text">%1$d of %2$d sent</string>
+    <string name="send_progress_done_all">Sent to all %1$d</string>
+    <string name="send_progress_done_partial">Sent to %1$d of %2$d, %3$d failed</string>
+    <string name="send_progress_done_some">Sent to %1$d of %2$d</string>
+
     <!-- Multiple recipients -->
     <string name="recipients_label">Recipients</string>
     <string name="recipients_helper">Each person gets their own separate SMS (not a group chat).</string>
+    <string name="multi_recipient_spacing_note">Texts go out one after another, a few seconds apart.</string>
     <string name="add_contact">Add contact</string>
     <string name="add_number">Add number</string>
     <string name="remove_recipient">Remove %1$s</string>

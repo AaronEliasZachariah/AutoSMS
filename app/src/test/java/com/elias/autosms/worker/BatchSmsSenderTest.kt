@@ -261,4 +261,67 @@ class BatchSmsSenderTest {
         assertFalse(SmsSentCallbackRegistry.dispatch("tokA", 0, -1))
         assertFalse(SmsSentCallbackRegistry.dispatch("tokB", 0, -1))
     }
+
+    @Test
+    fun onHandoffProgressReportsInOrderAndSkipsFailedHandoffs() = runBlocking {
+        val updates = mutableListOf<Pair<Int, Int>>()
+        val result = BatchSmsSender.sendBatch(
+                pending = listOf(r0, r1, r2),
+                messageFor = { "Hi" },
+                markSent = { _, _ -> },
+                sendToRadio = { idx, _, _, cb ->
+                    if (idx == 1) throw IllegalStateException("modem busy")
+                    cb(0, BatchSmsSender.RESULT_OK)
+                    1
+                },
+                dispatchDelayMs = 0L,
+                overallTimeoutMs = 500L,
+                onHandoffProgress = { handedOff, total -> updates += handedOff to total }
+        )
+        assertEquals(listOf(1 to 3, 2 to 3), updates)
+        assertEquals(listOf(r0, r2), result.sent)
+        assertEquals(listOf(r1), result.failed)
+
+        val secUpdates = mutableListOf<Pair<Int, Int>>()
+        val secResult = BatchSmsSender.sendBatch(
+                pending = listOf(r0, r1, r2),
+                messageFor = { "Hi" },
+                markSent = { _, _ -> },
+                sendToRadio = { idx, _, _, cb ->
+                    if (idx == 2) throw SecurityException("revoked")
+                    cb(0, BatchSmsSender.RESULT_OK)
+                    1
+                },
+                dispatchDelayMs = 0L,
+                overallTimeoutMs = 500L,
+                onHandoffProgress = { handedOff, total -> secUpdates += handedOff to total }
+        )
+        assertEquals(listOf(1 to 3, 2 to 3), secUpdates)
+        assertEquals(listOf(r0, r1), secResult.sent)
+        assertEquals(listOf(r2), secResult.unsent)
+
+        val allUpdates = mutableListOf<Pair<Int, Int>>()
+        BatchSmsSender.sendBatch(
+                pending = listOf(r0, r1, r2),
+                messageFor = { "Hi" },
+                markSent = { _, _ -> },
+                sendToRadio = { _, _, _, cb ->
+                    cb(0, BatchSmsSender.RESULT_OK)
+                    1
+                },
+                dispatchDelayMs = 0L,
+                overallTimeoutMs = 500L,
+                onHandoffProgress = { handedOff, total -> allUpdates += handedOff to total }
+        )
+        assertEquals(listOf(1 to 3, 2 to 3, 3 to 3), allUpdates)
+    }
+
+    @Test
+    fun classifySendOutcomeCoversAllCases() {
+        assertEquals(SendProgressOutcome.ALL_SENT, BatchSmsSender.classifySendOutcome(3, 0, 3))
+        assertEquals(SendProgressOutcome.PARTIAL_FAILED, BatchSmsSender.classifySendOutcome(2, 1, 3))
+        assertEquals(SendProgressOutcome.PARTIAL_FAILED, BatchSmsSender.classifySendOutcome(0, 3, 3))
+        assertEquals(SendProgressOutcome.PARTIAL_NO_FAILURES, BatchSmsSender.classifySendOutcome(1, 0, 3))
+        assertEquals(SendProgressOutcome.CANCEL_ONLY, BatchSmsSender.classifySendOutcome(0, 0, 3))
+    }
 }

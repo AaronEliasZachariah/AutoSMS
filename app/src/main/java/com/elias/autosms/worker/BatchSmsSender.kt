@@ -6,6 +6,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** Outcome category for finalizing the multi-recipient send progress notification. */
+enum class SendProgressOutcome {
+    ALL_SENT,
+    PARTIAL_FAILED,
+    PARTIAL_NO_FAILURES,
+    CANCEL_ONLY
+}
+
 /** Outcome of a batched multi-recipient SMS handoff + callback wait. */
 data class BatchSendResult(
         val sent: List<Recipient>,
@@ -30,6 +38,15 @@ object BatchSmsSender {
     /** Mirrors [android.app.Activity.RESULT_OK] without pulling Android framework classes in. */
     const val RESULT_OK = -1
 
+    /** Classifies the final send state for the multi-recipient progress/completion notice. */
+    fun classifySendOutcome(sentCount: Int, failedCount: Int, totalCount: Int): SendProgressOutcome =
+            when {
+                failedCount > 0 -> SendProgressOutcome.PARTIAL_FAILED
+                sentCount == 0 -> SendProgressOutcome.CANCEL_ONLY
+                sentCount >= totalCount -> SendProgressOutcome.ALL_SENT
+                else -> SendProgressOutcome.PARTIAL_NO_FAILURES
+            }
+
     private class Tracker(val index: Int, val recipient: Recipient) {
         val results = LinkedHashMap<Int, Int>()
         var expectedParts: Int = 0
@@ -49,6 +66,7 @@ object BatchSmsSender {
             cleanupRecipient: (recipientIndex: Int) -> Unit = {},
             dispatchDelayMs: Long = DEFAULT_DISPATCH_DELAY_MS,
             overallTimeoutMs: Long = DEFAULT_OVERALL_TIMEOUT_MS,
+            onHandoffProgress: (handedOffCount: Int, pendingTotal: Int) -> Unit = { _, _ -> },
             onLog: (String) -> Unit = {}
     ): BatchSendResult {
         if (pending.isEmpty()) {
@@ -62,6 +80,7 @@ object BatchSmsSender {
         val unsent = mutableListOf<Recipient>()
         val allDone = CompletableDeferred<Unit>()
         var handoffFinished = false
+        var handedOffCount = 0
 
         fun allTrackersCompleteLocked(): Boolean =
                 trackers.all { !it.handedOff || it.results.size >= it.expectedParts }
@@ -104,6 +123,8 @@ object BatchSmsSender {
                 }
                 // Record as sent immediately after radio handoff so a crash/kill never duplicates.
                 markSent(recipient.number, true)
+                handedOffCount++
+                onHandoffProgress(handedOffCount, pending.size)
                 onLog("Recipient[$index] handed off ($partCount part(s))")
             }
 

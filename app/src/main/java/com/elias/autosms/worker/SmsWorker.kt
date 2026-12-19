@@ -118,6 +118,15 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
 
             // Send one individual SMS per recipient (never a group MMS). Hand all recipients to
             // SmsManager back-to-back, then await all SENT callbacks together under one timeout.
+            val showProgress = recipients.size >= 2
+            if (showProgress) {
+                SmsFallbackNotifier.notifySendProgress(
+                        applicationContext,
+                        scheduleId,
+                        alreadySent.size,
+                        recipients.size
+                )
+            }
             val batchResult = BatchSmsSender.sendBatch(
                     pending = pending,
                     messageFor = { r -> schedule.messageFor(r.name) },
@@ -130,6 +139,16 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                     },
                     dispatchDelayMs = SEND_DELAY_MS,
                     overallTimeoutMs = SENT_CALLBACK_TIMEOUT_MS,
+                    onHandoffProgress = { handedOffNow, _ ->
+                        if (showProgress) {
+                            SmsFallbackNotifier.notifySendProgress(
+                                    applicationContext,
+                                    scheduleId,
+                                    alreadySent.size + handedOffNow,
+                                    recipients.size
+                            )
+                        }
+                    },
                     onLog = { msg -> Log.d(TAG, "Schedule $scheduleId: $msg") }
             )
 
@@ -145,6 +164,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             if (failed.isNotEmpty() && unsent.isEmpty() && runAttemptCount < MAX_ATTEMPTS - 1) {
                 // Retry only the failed numbers: the ones that went out are in the
                 // progress record, so the retry skips them.
+                if (showProgress) SmsFallbackNotifier.cancelSendProgress(applicationContext, scheduleId)
                 Log.w(TAG, "Schedule $scheduleId: ${failed.size} recipient(s) failed, will retry")
                 return Result.retry()
             }
@@ -160,13 +180,23 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 smsSentSuccessfully = true
                 AppPrefs.recordSuccessfulSend(applicationContext)
             }
-            if (schedule.notifyOnSend || failed.isNotEmpty()) {
+            if (showProgress) {
+                SmsFallbackNotifier.notifySendFinished(
+                        applicationContext,
+                        schedule,
+                        everSent,
+                        failed,
+                        recipients.size
+                )
+            } else if ((schedule.notifyOnSend && everSent.isNotEmpty()) || failed.isNotEmpty()) {
                 SmsFallbackNotifier.notifySent(applicationContext, schedule, everSent, failed)
             }
             if (everSent.isEmpty() && unsent.isEmpty()) Result.failure() else Result.success()
         } catch (e: CancellationException) {
+            if (scheduleId != -1L) SmsFallbackNotifier.cancelSendProgress(applicationContext, scheduleId)
             throw e
         } catch (e: Exception) {
+            if (scheduleId != -1L) SmsFallbackNotifier.cancelSendProgress(applicationContext, scheduleId)
             Log.e(TAG, "Error running schedule $scheduleId", e)
             if (runAttemptCount < MAX_ATTEMPTS - 1) Result.retry() else Result.failure()
         } finally {
