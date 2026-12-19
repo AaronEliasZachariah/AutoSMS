@@ -324,4 +324,21 @@ class BatchSmsSenderTest {
         assertEquals(SendProgressOutcome.PARTIAL_NO_FAILURES, BatchSmsSender.classifySendOutcome(1, 0, 3))
         assertEquals(SendProgressOutcome.CANCEL_ONLY, BatchSmsSender.classifySendOutcome(0, 0, 3))
     }
+
+    @Test
+    fun staleTokenFromPreviousRunNonceDoesNotHitCurrentAttempt() {
+        val oldToken = "work-1:0_aaaa1111:0"
+        val newToken = "work-1:1_bbbb2222:0"
+        val received = mutableListOf<Pair<Int, Int>>()
+
+        SmsSentCallbackRegistry.register(newToken) { part, code -> received += part to code }
+        try {
+            assertFalse(SmsSentCallbackRegistry.dispatch(oldToken, 0, 1))
+            assertTrue(received.isEmpty())
+            assertTrue(SmsSentCallbackRegistry.dispatch(newToken, 0, BatchSmsSender.RESULT_OK))
+            assertEquals(listOf(0 to BatchSmsSender.RESULT_OK), received)
+        } finally {
+            SmsSentCallbackRegistry.unregister(newToken)
+        }
+    }
 }

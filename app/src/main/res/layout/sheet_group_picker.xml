@@ -27,7 +27,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:clipToPadding="false"
-        android:maxHeight="360dp"
         android:overScrollMode="ifContentScrolls"
         tools:itemCount="3"
         tools:listitem="@layout/item_group" />

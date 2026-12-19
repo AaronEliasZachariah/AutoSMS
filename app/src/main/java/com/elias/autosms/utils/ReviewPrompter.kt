@@ -82,22 +82,23 @@ object ReviewPrompter {
             dialog.dismiss()
         }
 
+        // Plain Dialogs aren't restored or closed with the activity: close it on
+        // destroy so the window isn't leaked across a rotation.
+        val lifecycleOwner = activity as? LifecycleOwner
+        val lifecycleObserver = object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) {
+                owner.lifecycle.removeObserver(this)
+                if (dialog.isShowing) dialog.dismiss()
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(lifecycleObserver)
+
         // Back, tap outside, or the activity going away (rotation) on an automatic prompt
         // all count as "Not now", so the one retry is kept.
         dialog.setOnDismissListener {
+            lifecycleOwner?.lifecycle?.removeObserver(lifecycleObserver)
             if (!choiceMade && isAutomatic) AppPrefs.onReviewCardNotNow(activity)
         }
-
-        // Plain Dialogs aren't restored or closed with the activity: close it on
-        // destroy so the window isn't leaked across a rotation.
-        (activity as? LifecycleOwner)?.lifecycle?.addObserver(
-                object : DefaultLifecycleObserver {
-                    override fun onDestroy(owner: LifecycleOwner) {
-                        owner.lifecycle.removeObserver(this)
-                        if (dialog.isShowing) dialog.dismiss()
-                    }
-                }
-        )
 
         dialog.show()
     }
@@ -142,9 +143,11 @@ object ReviewPrompter {
                         .toUri()
         val intent =
                 Intent(Intent.ACTION_SENDTO, uri)
-                        .putExtra(Intent.EXTRA_EMAIL, arrayOf(FEEDBACK_EMAIL))
                         .putExtra(Intent.EXTRA_SUBJECT, FEEDBACK_SUBJECT)
                         .putExtra(Intent.EXTRA_TEXT, body)
+                        .apply {
+                            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
         try {
             context.startActivity(intent)
         } catch (_: ActivityNotFoundException) {

@@ -131,7 +131,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
         handleIntent()
     }
 
-    // Groups may have been created/edited on the Groups screen while we were away.
+    // Refresh groups in case anything changed while away.
     override fun onResume() {
         super.onResume()
         loadGroups()
@@ -1075,8 +1075,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
             val strokeAttr = if (isSelected) androidx.appcompat.R.attr.colorPrimary
                              else com.google.android.material.R.attr.colorOutlineVariant
             holder.binding.cardGroupItem.strokeColor = MaterialColors.getColor(holder.binding.cardGroupItem, strokeAttr)
-            holder.binding.cardGroupItem.strokeWidth = (if (isSelected) 2 else 1) *
-                    holder.binding.root.resources.displayMetrics.density.toInt()
+            holder.binding.cardGroupItem.strokeWidth =
+                    ((if (isSelected) 2 else 1) * holder.binding.root.resources.displayMetrics.density).toInt()
             holder.binding.cardGroupItem.setOnClickListener { onSelect(g) }
             holder.binding.buttonRename.setOnClickListener { onEdit(g) }
             holder.binding.buttonDelete.setOnClickListener { onDelete(g) }

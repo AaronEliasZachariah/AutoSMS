@@ -12,7 +12,7 @@ object SmsSentCallbackRegistry {
     private val requestCodeSeq = AtomicInteger(1000)
 
     /** Returns a unique PendingIntent requestCode across recipients, parts, and runs. */
-    fun nextRequestCode(): Int = requestCodeSeq.incrementAndGet() and 0x7FFFFFFF
+    fun nextRequestCode(): Int = (requestCodeSeq.incrementAndGet() and 0x7FFFFFFF).let { if (it == 0) 1 else it }
 
     fun register(token: String, callback: (partIndex: Int, resultCode: Int) -> Unit) {
         callbacks[token] = callback

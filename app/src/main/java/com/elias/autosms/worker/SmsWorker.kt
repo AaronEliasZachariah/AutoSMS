@@ -116,6 +116,10 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 return Result.success()
             }
 
+            // Per-attempt nonce ensures a delayed SENT callback or PendingIntent from an earlier
+            // attempt or pre-process-death run cannot collide with this run's shifted indices.
+            val runNonce = "${runAttemptCount}_${java.util.UUID.randomUUID().toString().take(8)}"
+
             // Send one individual SMS per recipient (never a group MMS). Hand all recipients to
             // SmsManager back-to-back, then await all SENT callbacks together under one timeout.
             val showProgress = recipients.size >= 2
@@ -132,10 +136,10 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                     messageFor = { r -> schedule.messageFor(r.name) },
                     markSent = { number, sent -> markSent(scheduleId, number, sent) },
                     sendToRadio = { recipientIndex, recipient, message, onPartResult ->
-                        dispatchToRadio(recipientIndex, recipient, message, onPartResult)
+                        dispatchToRadio(runNonce, recipientIndex, recipient, message, onPartResult)
                     },
                     cleanupRecipient = { recipientIndex ->
-                        SmsSentCallbackRegistry.unregister(callbackToken(recipientIndex))
+                        SmsSentCallbackRegistry.unregister(callbackToken(runNonce, recipientIndex))
                     },
                     dispatchDelayMs = SEND_DELAY_MS,
                     overallTimeoutMs = SENT_CALLBACK_TIMEOUT_MS,
@@ -156,7 +160,9 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             val unsent = batchResult.unsent
 
             if (unsent.isNotEmpty()) {
-                deliverViaNotification(schedule, unsent, recipients)
+                if (deliverViaNotification(schedule, unsent, recipients)) {
+                    smsSentSuccessfully = true
+                }
             }
 
             val everSent = recipients.filter { it.number in alreadySent || it in batchResult.sent }
@@ -289,7 +295,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
     private fun clearProgress(scheduleId: Long) =
             progressPrefs.edit(commit = true) { remove(progressKey(scheduleId)) }
 
-    private fun callbackToken(recipientIndex: Int) = "$id:$recipientIndex"
+    private fun callbackToken(runNonce: String, recipientIndex: Int) = "$id:$runNonce:$recipientIndex"
 
     /**
      * Registers a callback for [recipientIndex] in [SmsSentCallbackRegistry] and hands one SMS
@@ -299,6 +305,7 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
      * @return the number of message parts handed to the radio.
      */
     private fun dispatchToRadio(
+            runNonce: String,
             recipientIndex: Int,
             r: Recipient,
             message: String,
@@ -313,14 +320,14 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         val parts = smsManager.divideMessage(message)
         val partCount = parts.size.coerceAtLeast(1)
 
-        val token = callbackToken(recipientIndex)
+        val token = callbackToken(runNonce, recipientIndex)
         SmsSentCallbackRegistry.register(token, onPartResult)
 
         val sentIntents = ArrayList<PendingIntent>(partCount)
         for (part in 0 until partCount) {
             val intent =
                     Intent(applicationContext, SmsSentReceiver::class.java).apply {
-                        action = "${SmsSentReceiver.ACTION_SMS_SENT}.$id.$recipientIndex.$part"
+                        action = "${SmsSentReceiver.ACTION_SMS_SENT}.$id.$runNonce.$recipientIndex.$part"
                         putExtra(SmsSentReceiver.EXTRA_TOKEN, token)
                         putExtra(SmsSentReceiver.EXTRA_PART, part)
                     }
