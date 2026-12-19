@@ -241,4 +241,19 @@ class MigrationTest {
         assertEquals("A,B;C", names)
         assertEquals("1;2", numbers)
     }
+
+    @Test fun v12To13PreservesTheOriginalInstantAndAddsALocalDay() {
+        java.sql.DriverManager.getConnection("jdbc:sqlite::memory:").use { c ->
+            c.exec(entityV12.getString("createSql").replace("\${TABLE_NAME}", "sms_schedules"))
+            c.exec("INSERT INTO sms_schedules (id, contactName, phoneNumber, message, hour, minute, frequency, period, periodUnit, isEnabled, isRecurring, startDate, createdAt, sendIfMissed, missedCutoffMinutes, notifyOnSend) " +
+                    "VALUES (1, 'A', '1234', 'Test', 9, 0, 'Daily', 1, 'Days', 1, 1, 1700000000000, 1700000000000, 1, 120, 0)")
+            MigrationSql.V12_TO_V13.forEach { c.exec(it) }
+            assertEquals(expectedColumns(entityOf(schemaOf(13), "sms_schedules")), c.actualColumns())
+            c.createStatement().executeQuery("SELECT startDate, startDay FROM sms_schedules").use { row ->
+                assertTrue(row.next())
+                assertEquals(1700000000000L, row.getLong(1))
+                assertEquals(SmsSchedule.wallDay(row.getLong(1)), row.getInt(2))
+            }
+        }
+    }
 }

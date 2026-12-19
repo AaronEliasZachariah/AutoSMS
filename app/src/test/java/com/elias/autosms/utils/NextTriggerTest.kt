@@ -194,4 +194,24 @@ class NextTriggerTest {
                 fmt(SmsScheduleManager.nextTriggerAt(weekly, at(2026, 12, 18, 7, 5), at(2026, 12, 19, 9, 0)))
         )
     }
+
+    @Test fun travelKeepsTheLocalCalendarDay() {
+        val start = at(2026,12,21)
+        val schedule = sched(SmsSchedule.FREQUENCY_DAILY, start).copy(startDay = SmsSchedule.wallDay(start))
+        TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+        assertEquals("2026-12-21 09:00", next(schedule, at(2026,12,19)))
+    }
+
+    @Test fun springGapDoesNotShiftAllFollowingDays() {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        val s = sched(SmsSchedule.FREQUENCY_DAILY, at(2026,3,7), 2, 30)
+        assertEquals("2026-03-09 02:30", next(s, at(2026,3,8,12)))
+    }
+
+    @Test fun repeatedAutumnHourOnlySendsOnce() {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        val s = sched(SmsSchedule.FREQUENCY_DAILY, at(2026,10,31), 1, 30)
+        val first = at(2026,11,1,0,30) + 3600000
+        assertEquals("2026-11-02 01:30", fmt(SmsScheduleManager.nextTriggerAt(s, first, first)))
+    }
 }

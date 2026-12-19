@@ -120,6 +120,7 @@ class SmsScheduleManager(private val context: Context) {
 
         alarmPrefs
                 .edit()
+                .putString("zone_${schedule.id}", java.util.TimeZone.getDefault().id)
                 .putLong("alarm_${schedule.id}", triggerAtMillis)
                 .putBoolean("alarm_inexact_${schedule.id}", usedInexact)
                 // A process can exit immediately after setAlarmClock. The receiver
@@ -204,6 +205,9 @@ class SmsScheduleManager(private val context: Context) {
         return alarmPrefs.getLong("alarm_$scheduleId", 0)
     }
 
+    fun zoneChanged(id: Long): Boolean =
+            alarmPrefs.getString("zone_$id", null)?.let { it != java.util.TimeZone.getDefault().id } == true
+
     fun wasStoredAlarmInexact(scheduleId: Long): Boolean {
         return alarmPrefs.getBoolean("alarm_inexact_$scheduleId", false)
     }
@@ -271,7 +275,7 @@ class SmsScheduleManager(private val context: Context) {
         fun normalizeStartDateForFirstRun(schedule: SmsSchedule, nowMillis: Long): SmsSchedule {
             if (!isHourlySchedule(schedule)) return schedule
 
-            val paramsCal = Calendar.getInstance().apply { timeInMillis = schedule.startDate }
+            val paramsCal = Calendar.getInstance().apply { timeInMillis = schedule.localStartDate() }
             val anchor =
                     Calendar.getInstance().apply {
                         set(Calendar.YEAR, paramsCal.get(Calendar.YEAR))
@@ -294,7 +298,7 @@ class SmsScheduleManager(private val context: Context) {
                         set(Calendar.SECOND, 0)
                         set(Calendar.MILLISECOND, 0)
                     }
-            return schedule.copy(startDate = firstDate.timeInMillis)
+            return schedule.copy(startDate = firstDate.timeInMillis, startDay = SmsSchedule.wallDay(firstDate.timeInMillis))
         }
 
         /**
@@ -313,7 +317,7 @@ class SmsScheduleManager(private val context: Context) {
             // start from the user's chosen start date + time, then step forward until we're past "now"
             val anchor = Calendar.getInstance()
             val paramsCal = Calendar.getInstance()
-            paramsCal.timeInMillis = schedule.startDate
+            paramsCal.timeInMillis = schedule.localStartDate()
 
             anchor.set(Calendar.YEAR, paramsCal.get(Calendar.YEAR))
             anchor.set(Calendar.MONTH, paramsCal.get(Calendar.MONTH))
@@ -410,7 +414,16 @@ class SmsScheduleManager(private val context: Context) {
             }
 
             // step forward until we're past "now" (and lastSentAtMillis for recurring) — that's our next run time
-            while (anchor.timeInMillis <= minAfterMillis) {
+            fun restoreWallTime() {
+                if (!isHourlySchedule(schedule)) {
+                    anchor.set(Calendar.HOUR_OF_DAY, schedule.hour)
+                    anchor.set(Calendar.MINUTE, schedule.minute)
+                }
+            }
+            restoreWallTime()
+            while (anchor.timeInMillis <= minAfterMillis ||
+                    (schedule.isRecurring && !isHourlySchedule(schedule) && lastSentAtMillis > 0 &&
+                            SmsSchedule.wallDay(anchor.timeInMillis) == SmsSchedule.wallDay(lastSentAtMillis))) {
                 if (schedule.isRecurring) {
                     when (schedule.frequency) {
                         SmsSchedule.FREQUENCY_HOURLY -> {
@@ -448,6 +461,7 @@ class SmsScheduleManager(private val context: Context) {
                     // one-off: if we're past the time today, next run is tomorrow
                     anchor.add(Calendar.DAY_OF_YEAR, 1)
                 }
+                restoreWallTime()
             }
 
             return anchor.timeInMillis

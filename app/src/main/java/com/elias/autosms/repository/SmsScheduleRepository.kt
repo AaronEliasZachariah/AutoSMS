@@ -45,7 +45,7 @@ class SmsScheduleRepository(private val context: Context) {
                             schedule,
                             System.currentTimeMillis()
                     )
-            val id = smsScheduleDao.insert(normalized)
+            val id = smsScheduleDao.insert(normalized.copy(startDay = SmsSchedule.wallDay(normalized.startDate)))
             val newSchedule = normalized.copy(id = id)
             if (newSchedule.isEnabled) {
                 smsScheduleManager.scheduleRepeatingWork(newSchedule, firstTrigger = firstTrigger)
@@ -62,12 +62,12 @@ class SmsScheduleRepository(private val context: Context) {
                     previous == null ||
                             previous.hour != schedule.hour ||
                             previous.minute != schedule.minute ||
-                            previous.startDate != schedule.startDate ||
+                            previous.localStartDate() != schedule.localStartDate() ||
                             previous.frequency != schedule.frequency ||
                             previous.period != schedule.period ||
                             previous.periodUnit != schedule.periodUnit ||
                             previous.isRecurring != schedule.isRecurring
-            smsScheduleDao.update(schedule)
+            smsScheduleDao.update(schedule.copy(startDay = SmsSchedule.wallDay(schedule.startDate)))
             smsScheduleManager.cancelWork(schedule.id, clearSendHistory = timingChanged)
             if (schedule.isEnabled) {
                 // Update: Allow CatchUp so we don't pause for the day just because of an edit
@@ -108,6 +108,14 @@ class SmsScheduleRepository(private val context: Context) {
 
             enabledSchedules.forEach { schedule ->
                 val storedAlarmTime = smsScheduleManager.getStoredAlarmTime(schedule.id)
+                // A different time zone invalidates the old absolute deadline.
+                // Recompute from local fields; never catch up an old-zone slot.
+                if (smsScheduleManager.zoneChanged(schedule.id)) {
+                    smsScheduleManager.cancelAlarm(schedule.id)
+                    smsScheduleManager.clearStoredAlarm(schedule.id)
+                    smsScheduleManager.scheduleRepeatingWork(schedule, allowCatchUp = true)
+                    return@forEach
+                }
                 val firedAlarmTime = smsScheduleManager.getFiredAlarmTime(schedule.id)
                 val hasPendingWork = smsScheduleManager.hasPendingWork(schedule.id)
                 val isInFlight = AlarmReceiver.isInFlight(schedule.id)

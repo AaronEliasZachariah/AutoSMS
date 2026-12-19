@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: SmsScheduleAdapter
 
     private var bannerDismissedUntilLeave = false
+    private var openDialog: android.app.Dialog? = null
     private var disclosureOpen = false
 
     companion object {
@@ -158,6 +159,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        openDialog?.dismiss()
         super.onDestroy()
         // Clean up resources to prevent memory leaks
         cleanupResources()
@@ -328,7 +330,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupSortButton() {
         binding.btnSort.setOnClickListener {
-            val dialog = BottomSheetDialog(this)
+            val dialog = BottomSheetDialog(this).also { openDialog = it }
             val sheetView = layoutInflater.inflate(R.layout.dialog_sort_options, binding.root, false)
             dialog.setContentView(sheetView)
 
@@ -427,7 +429,7 @@ class MainActivity : AppCompatActivity() {
         AppPrefs.setBatteryTipShown(this)
         val oem = OemPermissionGuide.detectOem(Build.MANUFACTURER, Build.BRAND)
         val hint = getString(OemGuideStrings.batteryHint(OemPermissionGuide.batteryHintFor(oem)))
-        MaterialAlertDialogBuilder(this)
+        openDialog = MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.perm_guide_battery_prompt_title)
                 .setMessage(getString(R.string.perm_guide_battery_prompt_body, hint))
                 .setPositiveButton(R.string.perm_guide_extra_action_allow) { _, _ ->
@@ -440,7 +442,7 @@ class MainActivity : AppCompatActivity() {
 
     // Show confirmation dialog before deleting a schedule
     private fun showDeleteConfirmation(scheduleId: Long, contactName: String) {
-        MaterialAlertDialogBuilder(this)
+        openDialog = MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.delete_schedule)
                 .setMessage(getString(R.string.delete_schedule_confirm, contactName))
                 .setPositiveButton(R.string.delete_button) { _, _ ->

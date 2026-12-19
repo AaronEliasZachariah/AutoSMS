@@ -22,6 +22,10 @@ internal object MigrationSql {
             "CREATE TABLE IF NOT EXISTS `group_members` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `groupId` INTEGER NOT NULL, `name` TEXT NOT NULL, `number` TEXT NOT NULL, FOREIGN KEY(`groupId`) REFERENCES `contact_groups`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
             "CREATE INDEX IF NOT EXISTS `index_group_members_groupId` ON `group_members` (`groupId`)"
     )
+    val V12_TO_V13 = listOf(
+            "ALTER TABLE sms_schedules ADD COLUMN startDay INTEGER",
+            "UPDATE sms_schedules SET startDay = CAST(strftime('%Y%m%d', startDate / 1000, 'unixepoch', 'localtime') AS INTEGER)"
+    )
     val DROP_AI_TABLES = listOf(
             "DROP TABLE IF EXISTS auto_reply_rules",
             "DROP TABLE IF EXISTS auto_reply_history",
@@ -36,9 +40,9 @@ internal object MigrationSql {
  * v11 = 1.8: sms_schedules only again (+ notifyOnSend column). Any AI tables from internal
  *       test builds are dropped. Multiple recipients reuse the existing columns (no change).
  * v12 = 1.9: contact groups (contact_groups, group_members) + sms_schedules.groupId.
- * If the AI feature is merged back later, bump past v12 and recreate its tables in a new migration.
+ * v13 = retain the local calendar date when the time zone changes.
  */
-@Database(entities = [SmsSchedule::class, ContactGroup::class, GroupMember::class], version = 12, exportSchema = true)
+@Database(entities = [SmsSchedule::class, ContactGroup::class, GroupMember::class], version = 13, exportSchema = true)
 abstract class SmsScheduleDatabase : RoomDatabase() {
 
     abstract fun smsScheduleDao(): SmsScheduleDao
@@ -74,8 +78,12 @@ abstract class SmsScheduleDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = db.run(MigrationSql.V11_TO_V12)
         }
 
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.run(MigrationSql.V12_TO_V13)
+        }
+
         internal val ALL_MIGRATIONS: Array<Migration> =
-                arrayOf(MIGRATION_7_8, MIGRATION_8_11, MIGRATION_9_11, MIGRATION_10_11, MIGRATION_11_12)
+                arrayOf(MIGRATION_7_8, MIGRATION_8_11, MIGRATION_9_11, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
 
         fun getDatabase(context: Context): SmsScheduleDatabase {
             return INSTANCE

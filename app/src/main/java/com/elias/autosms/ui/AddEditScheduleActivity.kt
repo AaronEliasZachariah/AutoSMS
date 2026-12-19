@@ -100,6 +100,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private var selectedMinute = 0
 
     // create or edit mode?
+    private var wasEnabled = true
+    private var confirmation: androidx.appcompat.app.AlertDialog? = null
     private var isEditMode = false
 
     private var scheduleId: Long = 0
@@ -174,6 +176,13 @@ class AddEditScheduleActivity : AppCompatActivity() {
     // Refresh groups in case anything changed while away.
     override fun onResume() {
         super.onResume()
+        // Framework state restoration filters the backing adapter even for read-only dropdowns.
+        listOf(binding.autoCompleteFrequency to R.array.frequency_options,
+                binding.autoCompletePeriodUnit to R.array.period_units_options,
+                binding.autoCompleteMissedCutoff to R.array.missed_cutoff_options).forEach { (view, items) ->
+            view.setAdapter(ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line,
+                    resources.getStringArray(items)))
+        }
         loadGroups()
     }
 
@@ -184,6 +193,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
     private fun cleanupResources() {
         recipients.clear()
+        confirmation?.dismiss()
         activePickerSheet?.dismiss()
         activePickerSheet = null
     }
@@ -347,7 +357,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
             isEditMode = true
             scheduleId = schedule.id
             originalCreatedAt = schedule.createdAt
-            selectedDateMillis = schedule.startDate // Load saved start date
+            wasEnabled = schedule.isEnabled
+            selectedDateMillis = schedule.localStartDate()
             title = getString(R.string.title_edit_schedule)
 
             if (recipients.isEmpty()) recipients.addAll(schedule.recipients())
@@ -635,7 +646,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
                         period = period,
                         periodUnit = periodUnit,
                         isRecurring = isRecurring,
-                        isEnabled = true,
+                        isEnabled = wasEnabled,
                         startDate = selectedDateMillis,
                         createdAt = originalCreatedAt,
                         sendIfMissed = binding.switchSendIfMissed.isChecked,
@@ -646,7 +657,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
                         groupId = groupId
                 )
 
-        if (!SmsPermission.isGranted(this)) {
+        if (wasEnabled && !SmsPermission.isGranted(this)) {
             pendingSchedule = schedule
             pendingRecipientCount = recipientCount
             if (!com.elias.autosms.utils.AppPrefs.hasCreatedFirstSchedule(this)) {
@@ -662,7 +673,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private fun confirmAndPersist(schedule: SmsSchedule, recipientCount: Int) {
         if (recipientCount > GroupColours.LARGE_GROUP_THRESHOLD) {
             // Carrier charges/limits: make the user confirm before we commit to it.
-            MaterialAlertDialogBuilder(this)
+            confirmation = MaterialAlertDialogBuilder(this)
                     .setTitle(getString(R.string.many_recipients_title, recipientCount))
                     .setMessage(R.string.many_recipients_message)
                     .setPositiveButton(R.string.many_recipients_continue) { _, _ -> persist(schedule) }
@@ -856,31 +867,15 @@ class AddEditScheduleActivity : AppCompatActivity() {
     }
 
     // maps between the dropdown labels and the minutes value we store in the DB
-    private fun cutoffLabelToMinutes(label: String): Int {
-        return when (label) {
-            "5 minutes" -> 5
-            "15 minutes" -> 15
-            "30 minutes" -> 30
-            "1 hour" -> 60
-            "2 hours" -> 120
-            "6 hours" -> 360
-            "No limit" -> SmsSchedule.CUTOFF_NO_LIMIT
-            else -> SmsSchedule.DEFAULT_CUTOFF_MINUTES
-        }
-    }
+    private val cutoffValues = listOf(5, 15, 30, 60, 120, 360, SmsSchedule.CUTOFF_NO_LIMIT)
 
-    private fun cutoffMinutesToLabel(minutes: Int): String {
-        return when (minutes) {
-            5 -> "5 minutes"
-            15 -> "15 minutes"
-            30 -> "30 minutes"
-            60 -> "1 hour"
-            120 -> "2 hours"
-            360 -> "6 hours"
-            SmsSchedule.CUTOFF_NO_LIMIT -> "No limit"
-            else -> "2 hours"
-        }
-    }
+    private fun cutoffLabelToMinutes(label: String): Int =
+            cutoffValues.getOrNull(resources.getStringArray(R.array.missed_cutoff_options).indexOf(label))
+                    ?: SmsSchedule.DEFAULT_CUTOFF_MINUTES
+
+    private fun cutoffMinutesToLabel(minutes: Int): String =
+            resources.getStringArray(R.array.missed_cutoff_options)[cutoffValues.indexOf(minutes)
+                    .takeIf { it >= 0 } ?: cutoffValues.indexOf(SmsSchedule.DEFAULT_CUTOFF_MINUTES)]
 
     // ---- recipients ----
 
@@ -956,6 +951,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString("message", binding.editTextMessage.text.toString())
         outState.putInt("hour", selectedHour)
         outState.putInt("minute", selectedMinute)
         outState.putLong("date", selectedDateMillis)
@@ -969,6 +965,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
+        savedInstanceState.getString("message")?.let { if (it != binding.editTextMessage.text.toString()) binding.editTextMessage.setText(it) }
         selectedHour = savedInstanceState.getInt("hour", selectedHour)
         selectedMinute = savedInstanceState.getInt("minute", selectedMinute)
         selectedDateMillis = savedInstanceState.getLong("date", selectedDateMillis)
@@ -995,7 +992,12 @@ class AddEditScheduleActivity : AppCompatActivity() {
     }
 
     private val notificationPermissionLauncher =
-            registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                if (!granted) {
+                    binding.switchNotifyOnSend.isChecked = false
+                    Toast.makeText(this, R.string.notification_needed, Toast.LENGTH_LONG).show()
+                }
+            }
 
     // "Notify me when sent" needs POST_NOTIFICATIONS on Android 13+; ask in context.
     private fun requestNotificationPermissionIfNeeded() {
