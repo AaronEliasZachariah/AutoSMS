@@ -1,0 +1,144 @@
+package com.elias.autosms.worker
+
+import com.elias.autosms.data.SmsSchedule
+import kotlin.math.abs
+
+enum class LatenessDecision {
+    SEND,
+    SKIP_STRICT_LATE,
+    SKIP_PAST_CUTOFF
+}
+
+sealed class RetryDecision {
+    data class RetryAfter(val delayMs: Long, val isTransient: Boolean) : RetryDecision()
+    object GiveUp : RetryDecision()
+}
+
+enum class SendRunOutcome {
+    SENT,
+    FALLBACK_NOTIFIED,
+    SKIPPED_LATE,
+    SKIPPED_GROUP_MISSING,
+    RETRY_SCHEDULED,
+    PERMANENT_FAILURE
+}
+
+/**
+ * Pure Kotlin policy for alarm-to-send dispatch, inexact-alarm lateness checks,
+ * transient radio retry backoff across the cutoff window, and post-run state updates.
+ */
+object SmsDeliveryPolicy {
+    /** Mirrors Activity.RESULT_OK and SmsManager.RESULT_ERROR_* without Android framework imports. */
+    const val RESULT_OK = -1
+    const val RESULT_ERROR_RADIO_OFF = 2
+    const val RESULT_ERROR_NO_SERVICE = 4
+    val TRANSIENT_RADIO_ERRORS = setOf(RESULT_ERROR_NO_SERVICE, RESULT_ERROR_RADIO_OFF)
+
+    const val DIRECT_SEND_MAX_RECIPIENTS = 3
+    const val DIRECT_SEND_CALLBACK_TIMEOUT_MS = 7_000L
+    const val DIRECT_SEND_WAKE_LOCK_TIMEOUT_MS = 10_000L
+
+    const val EXACT_ALARM_STRICT_TOLERANCE_MINUTES = 1L
+
+    const val NON_TRANSIENT_MAX_ATTEMPTS = 3
+    val NON_TRANSIENT_BACKOFF_MS = longArrayOf(30_000L, 60_000L)
+
+    /** 1m, 2m, 4m, 5m, 10m (repeating) across the user's cutoff window. */
+    val TRANSIENT_BACKOFF_MS = longArrayOf(60_000L, 120_000L, 240_000L, 300_000L, 600_000L)
+    const val NO_LIMIT_MAX_RETRY_WINDOW_MS = 6 * 60 * 60_000L
+    const val MAX_TRANSIENT_ATTEMPTS = 40
+    const val MIN_FINAL_RETRY_DELAY_MS = 15_000L
+
+    /** Android 12 (API 31) skips foreground-service promotion for expedited WorkManager jobs. */
+    const val API_EXPEDITED_WITHOUT_FGS = 31
+
+    fun shouldUseExpeditedWork(sdkInt: Int, initialDelayMs: Long): Boolean =
+            sdkInt >= API_EXPEDITED_WITHOUT_FGS && initialDelayMs <= 0L
+
+    fun shouldSendDirectlyInReceiver(recipientCount: Int): Boolean =
+            recipientCount in 1..DIRECT_SEND_MAX_RECIPIENTS
+
+    fun evaluateLateness(
+            scheduledTimeMillis: Long,
+            nowMillis: Long,
+            sendIfMissed: Boolean,
+            missedCutoffMinutes: Int,
+            wasInexactAlarm: Boolean
+    ): LatenessDecision {
+        if (scheduledTimeMillis <= 0L) return LatenessDecision.SEND
+        val diffMinutes = (nowMillis - scheduledTimeMillis).coerceAtLeast(0L) / 60_000L
+        if (missedCutoffMinutes != SmsSchedule.CUTOFF_NO_LIMIT && diffMinutes > missedCutoffMinutes) {
+            return LatenessDecision.SKIP_PAST_CUTOFF
+        }
+        if (!sendIfMissed && !wasInexactAlarm && diffMinutes > EXACT_ALARM_STRICT_TOLERANCE_MINUTES) {
+            return LatenessDecision.SKIP_STRICT_LATE
+        }
+        return LatenessDecision.SEND
+    }
+
+    fun shouldCatchUpMissedAlarm(
+            missedTimeMillis: Long,
+            nowMillis: Long,
+            sendIfMissed: Boolean,
+            missedCutoffMinutes: Int,
+            wasInexactAlarm: Boolean
+    ): Boolean {
+        if (!sendIfMissed && !wasInexactAlarm) return false
+        val diffMinutes = (nowMillis - missedTimeMillis).coerceAtLeast(0L) / 60_000L
+        return missedCutoffMinutes == SmsSchedule.CUTOFF_NO_LIMIT || diffMinutes <= missedCutoffMinutes
+    }
+
+    fun isTransientRadioFailure(failureCodes: Map<String, Set<Int>>): Boolean =
+            failureCodes.values.any { codes -> codes.any { it in TRANSIENT_RADIO_ERRORS } }
+
+    fun planRetry(
+            failedCount: Int,
+            unsentCount: Int,
+            failureCodes: Map<String, Set<Int>>,
+            attemptIndex: Int,
+            anchorTimeMillis: Long,
+            nowMillis: Long,
+            sendIfMissed: Boolean,
+            missedCutoffMinutes: Int,
+            wasInexactAlarm: Boolean
+    ): RetryDecision {
+        if (failedCount <= 0 || unsentCount > 0) return RetryDecision.GiveUp
+
+        if (isTransientRadioFailure(failureCodes)) {
+            if (attemptIndex >= MAX_TRANSIENT_ATTEMPTS) return RetryDecision.GiveUp
+            val strictExactWindow = !sendIfMissed && !wasInexactAlarm
+            val deadlineMillis =
+                    when {
+                        strictExactWindow ->
+                            anchorTimeMillis + EXACT_ALARM_STRICT_TOLERANCE_MINUTES * 60_000L
+                        missedCutoffMinutes == SmsSchedule.CUTOFF_NO_LIMIT ->
+                            anchorTimeMillis + NO_LIMIT_MAX_RETRY_WINDOW_MS
+                        else ->
+                            anchorTimeMillis + missedCutoffMinutes.coerceAtLeast(1) * 60_000L
+                    }
+            val remainingMillis = deadlineMillis - nowMillis
+            if (remainingMillis < MIN_FINAL_RETRY_DELAY_MS) return RetryDecision.GiveUp
+            val baseDelayMs =
+                    if (strictExactWindow) {
+                        30_000L
+                    } else {
+                        TRANSIENT_BACKOFF_MS[attemptIndex.coerceAtMost(TRANSIENT_BACKOFF_MS.lastIndex)]
+                    }
+            return RetryDecision.RetryAfter(minOf(baseDelayMs, remainingMillis), isTransient = true)
+        }
+
+        if (attemptIndex >= NON_TRANSIENT_MAX_ATTEMPTS - 1) return RetryDecision.GiveUp
+        val delayMs = NON_TRANSIENT_BACKOFF_MS[attemptIndex.coerceAtMost(NON_TRANSIENT_BACKOFF_MS.lastIndex)]
+        return RetryDecision.RetryAfter(delayMs, isTransient = false)
+    }
+
+    fun shouldDisableOneOffAfterRun(isRecurring: Boolean, outcome: SendRunOutcome): Boolean =
+            !isRecurring && outcome != SendRunOutcome.RETRY_SCHEDULED
+
+    fun computeEffectiveLastSentAt(scheduledTimeMillis: Long, actualSendMillis: Long): Long =
+            if (scheduledTimeMillis > 0L && abs(actualSendMillis - scheduledTimeMillis) < 60_000L) {
+                scheduledTimeMillis
+            } else {
+                actualSendMillis - (actualSendMillis % 60_000L)
+            }
+}

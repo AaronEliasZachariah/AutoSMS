@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.receiver.AlarmReceiver
@@ -31,44 +32,42 @@ class SmsScheduleManager(private val context: Context) {
     fun scheduleRepeatingWork(
             schedule: SmsSchedule,
             isRescheduleForNextInterval: Boolean = false,
-            allowCatchUp: Boolean = false
+            allowCatchUp: Boolean = false,
+            previousScheduledTime: Long = 0L
     ) {
-        // figure out when the next occurrence should be
-        val initialDelay =
-                if (!isRescheduleForNextInterval &&
-                                !allowCatchUp &&
-                                (schedule.frequency == SmsSchedule.FREQUENCY_HOURLY ||
-                                        (schedule.frequency == SmsSchedule.FREQUENCY_CUSTOM &&
-                                                schedule.periodUnit == SmsSchedule.UNIT_HOURS))
-                ) {
-                    // when the user first sets an hourly schedule we wait for the next "clean" daily time, not mid-hour
-                    try {
-                        calculateInitialDelay(
-                                schedule.copy(frequency = SmsSchedule.FREQUENCY_DAILY)
-                        )
-                    } catch (e: Exception) {
-                        calculateInitialDelay(schedule)
-                    }
+        val now = System.currentTimeMillis()
+        val effectiveNow =
+                if (isRescheduleForNextInterval && previousScheduledTime > now) {
+                    previousScheduledTime
                 } else {
-                    calculateInitialDelay(schedule)
+                    now
                 }
 
-        val triggerAtMillis = System.currentTimeMillis() + initialDelay
-
-        // this is what AlarmReceiver gets when the alarm goes off
-        val intent = Intent(context, AlarmReceiver::class.java).apply {
-            putExtra("scheduleId", schedule.id)
-            putExtra("contactName", schedule.contactName)
-            putExtra("phoneNumber", schedule.phoneNumber)
-            putExtra("scheduled_time", triggerAtMillis)
-        }
-
-        val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                schedule.id.toInt(),
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        // figure out when the next occurrence should be
+        val triggerAtMillis =
+                if (isHourlySchedule(schedule)) {
+                    val lastSentAt = getLastSentTime(schedule.id)
+                    val existingAlarm = getStoredAlarmTime(schedule.id)
+                    when {
+                        lastSentAt > 0L ->
+                            nextTriggerAt(schedule, effectiveNow, lastSentAtMillis = lastSentAt)
+                        !isRescheduleForNextInterval && !allowCatchUp ->
+                            nextTriggerAt(normalizeStartDateForFirstRun(schedule, now), now)
+                        else -> {
+                            val computed = nextTriggerAt(schedule, effectiveNow)
+                            if (!isRescheduleForNextInterval &&
+                                    existingAlarm > now &&
+                                    computed < existingAlarm
+                            ) {
+                                existingAlarm
+                            } else {
+                                computed
+                            }
+                        }
+                    }
+                } else {
+                    nextTriggerAt(schedule, effectiveNow)
+                }
 
         // "show" intent — tapping the alarm icon in the status bar opens the app
         val showIntent = PendingIntent.getActivity(
@@ -84,28 +83,73 @@ class SmsScheduleManager(private val context: Context) {
         // (SCHEDULE_EXACT_ALARM, denied by default on 13+ for new installs). Without it we
         // fall back to an inexact while-idle alarm so the schedule still fires, just
         // possibly a few minutes late; BootReceiver upgrades it once access is granted.
+        val usedInexact: Boolean
         if (canScheduleExact()) {
-            try {
-                val alarmInfo = AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent)
-                alarmManager.setAlarmClock(alarmInfo, pendingIntent)
-            } catch (e: SecurityException) {
-                Log.w("SmsScheduleManager", "Exact alarm refused, using inexact", e)
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
-            }
+            usedInexact =
+                    try {
+                        val exactPendingIntent =
+                                buildAlarmPendingIntent(schedule, triggerAtMillis, inexact = false)
+                        val alarmInfo = AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent)
+                        alarmManager.setAlarmClock(alarmInfo, exactPendingIntent)
+                        false
+                    } catch (e: SecurityException) {
+                        Log.w("SmsScheduleManager", "Exact alarm refused, using inexact", e)
+                        val inexactPendingIntent =
+                                buildAlarmPendingIntent(schedule, triggerAtMillis, inexact = true)
+                        alarmManager.setAndAllowWhileIdle(
+                                AlarmManager.RTC_WAKEUP,
+                                triggerAtMillis,
+                                inexactPendingIntent
+                        )
+                        true
+                    }
         } else {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+            val inexactPendingIntent =
+                    buildAlarmPendingIntent(schedule, triggerAtMillis, inexact = true)
+            alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    inexactPendingIntent
+            )
+            usedInexact = true
         }
 
-        alarmPrefs.edit().putLong("alarm_${schedule.id}", triggerAtMillis).apply()
+        alarmPrefs
+                .edit()
+                .putLong("alarm_${schedule.id}", triggerAtMillis)
+                .putBoolean("alarm_inexact_${schedule.id}", usedInexact)
+                .apply()
 
         Log.d(
                 "SmsScheduleManager",
-                "Alarm set for ${schedule.contactName} at ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(triggerAtMillis))} (Reschedule: $isRescheduleForNextInterval)"
+                "Alarm set for ${schedule.contactName} at ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(triggerAtMillis))} (Reschedule: $isRescheduleForNextInterval, inexact: $usedInexact)"
+        )
+    }
+
+    private fun buildAlarmPendingIntent(
+            schedule: SmsSchedule,
+            triggerAtMillis: Long,
+            inexact: Boolean
+    ): PendingIntent {
+        // this is what AlarmReceiver gets when the alarm goes off
+        val intent = Intent(context, AlarmReceiver::class.java).apply {
+            putExtra("scheduleId", schedule.id)
+            putExtra("contactName", schedule.contactName)
+            putExtra("phoneNumber", schedule.phoneNumber)
+            putExtra("scheduled_time", triggerAtMillis)
+            putExtra("inexact_alarm", inexact)
+        }
+
+        return PendingIntent.getBroadcast(
+                context,
+                schedule.id.toInt(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
 
     // kill the alarm and any WorkManager job that might already be queued for this schedule
-    fun cancelWork(scheduleId: Long) {
+    fun cancelWork(scheduleId: Long, clearSendHistory: Boolean = true) {
         val intent = Intent(context, AlarmReceiver::class.java)
         val pendingIntent = PendingIntent.getBroadcast(
                 context,
@@ -118,7 +162,15 @@ class SmsScheduleManager(private val context: Context) {
         // in case the alarm already fired and enqueued work, cancel that too
         WorkManager.getInstance(context).cancelUniqueWork("sms_work_$scheduleId")
 
-        alarmPrefs.edit().remove("alarm_$scheduleId").apply()
+        val editor =
+                alarmPrefs
+                        .edit()
+                        .remove("alarm_$scheduleId")
+                        .remove("alarm_inexact_$scheduleId")
+        if (clearSendHistory) {
+            editor.remove("last_sent_$scheduleId")
+        }
+        editor.apply()
 
         Log.d("SmsScheduleManager", "Cancelled alarm + work for schedule ID: $scheduleId")
     }
@@ -144,6 +196,43 @@ class SmsScheduleManager(private val context: Context) {
         return alarmPrefs.getLong("alarm_$scheduleId", 0)
     }
 
+    fun wasStoredAlarmInexact(scheduleId: Long): Boolean {
+        return alarmPrefs.getBoolean("alarm_inexact_$scheduleId", false)
+    }
+
+    fun clearStoredAlarm(scheduleId: Long) {
+        alarmPrefs
+                .edit()
+                .remove("alarm_$scheduleId")
+                .remove("alarm_inexact_$scheduleId")
+                .apply()
+    }
+
+    fun recordLastSentTime(scheduleId: Long, sentAtMillis: Long) {
+        if (sentAtMillis <= 0L) return
+        alarmPrefs.edit().putLong("last_sent_$scheduleId", sentAtMillis).apply()
+    }
+
+    fun getLastSentTime(scheduleId: Long): Long {
+        return alarmPrefs.getLong("last_sent_$scheduleId", 0L)
+    }
+
+    fun hasPendingWork(scheduleId: Long): Boolean =
+            try {
+                val infos =
+                        WorkManager.getInstance(context)
+                                .getWorkInfosForUniqueWork("sms_work_$scheduleId")
+                                .get()
+                infos.any {
+                    it.state == WorkInfo.State.ENQUEUED ||
+                            it.state == WorkInfo.State.RUNNING ||
+                            it.state == WorkInfo.State.BLOCKED
+                }
+            } catch (e: Exception) {
+                Log.w("SmsScheduleManager", "Could not inspect WorkManager state for $scheduleId", e)
+                false
+            }
+
     // how long from now until the next time this schedule should fire
     fun calculateInitialDelay(schedule: SmsSchedule): Long {
         val now = System.currentTimeMillis()
@@ -151,12 +240,56 @@ class SmsScheduleManager(private val context: Context) {
     }
 
     companion object {
+        fun isHourlySchedule(schedule: SmsSchedule): Boolean =
+                schedule.isRecurring &&
+                        (schedule.frequency == SmsSchedule.FREQUENCY_HOURLY ||
+                                (schedule.frequency == SmsSchedule.FREQUENCY_CUSTOM &&
+                                        schedule.periodUnit == SmsSchedule.UNIT_HOURS))
+
+        /**
+         * For Hourly / Custom-hours schedules created after today's chosen start time,
+         * advance [SmsSchedule.startDate] to the actual first trigger date so cold reopen
+         * or reboot never pulls the first alarm forward into today.
+         */
+        fun normalizeStartDateForFirstRun(schedule: SmsSchedule, nowMillis: Long): SmsSchedule {
+            if (!isHourlySchedule(schedule)) return schedule
+
+            val paramsCal = Calendar.getInstance().apply { timeInMillis = schedule.startDate }
+            val anchor =
+                    Calendar.getInstance().apply {
+                        set(Calendar.YEAR, paramsCal.get(Calendar.YEAR))
+                        set(Calendar.MONTH, paramsCal.get(Calendar.MONTH))
+                        set(Calendar.DAY_OF_MONTH, paramsCal.get(Calendar.DAY_OF_MONTH))
+                        set(Calendar.HOUR_OF_DAY, schedule.hour)
+                        set(Calendar.MINUTE, schedule.minute)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+            if (anchor.timeInMillis > nowMillis) return schedule
+
+            val firstTrigger =
+                    nextTriggerAt(schedule.copy(frequency = SmsSchedule.FREQUENCY_DAILY), nowMillis)
+            val firstDate =
+                    Calendar.getInstance().apply {
+                        timeInMillis = firstTrigger
+                        set(Calendar.HOUR_OF_DAY, 0)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+            return schedule.copy(startDate = firstDate.timeInMillis)
+        }
+
         /**
          * Next fire time (epoch millis, strictly after [nowMillis]) for [schedule], using
          * wall-clock maths in the device's current time zone so DST and month lengths are
          * handled by Calendar. Pure function so it can be unit-tested.
          */
-        fun nextTriggerAt(schedule: SmsSchedule, nowMillis: Long): Long {
+        fun nextTriggerAt(
+                schedule: SmsSchedule,
+                nowMillis: Long,
+                lastSentAtMillis: Long = 0L
+        ): Long {
             val now = Calendar.getInstance()
             now.timeInMillis = nowMillis
 
@@ -172,6 +305,15 @@ class SmsScheduleManager(private val context: Context) {
             anchor.set(Calendar.MINUTE, schedule.minute)
             anchor.set(Calendar.SECOND, 0)
             anchor.set(Calendar.MILLISECOND, 0)
+
+            if (isHourlySchedule(schedule) &&
+                    lastSentAtMillis > 0L &&
+                    lastSentAtMillis >= anchor.timeInMillis
+            ) {
+                anchor.timeInMillis = lastSentAtMillis
+                anchor.set(Calendar.SECOND, 0)
+                anchor.set(Calendar.MILLISECOND, 0)
+            }
 
             // need this for monthly — e.g. 31st in Feb becomes 28th
             val originalDayOfMonth = anchor.get(Calendar.DAY_OF_MONTH)

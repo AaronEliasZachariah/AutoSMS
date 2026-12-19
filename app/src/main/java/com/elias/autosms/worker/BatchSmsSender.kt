@@ -19,7 +19,8 @@ data class BatchSendResult(
         val sent: List<Recipient>,
         val failed: List<Recipient>,
         val unsent: List<Recipient>,
-        val timedOut: List<Recipient>
+        val timedOut: List<Recipient>,
+        val failureCodes: Map<String, Set<Int>> = emptyMap()
 )
 
 /**
@@ -144,6 +145,7 @@ object BatchSmsSender {
 
             val sent = mutableListOf<Recipient>()
             val timedOut = mutableListOf<Recipient>()
+            val failureCodes = LinkedHashMap<String, Set<Int>>()
 
             for (tracker in handedOffTrackers) {
                 val (expected, snapshot) = synchronized(lock) {
@@ -152,6 +154,10 @@ object BatchSmsSender {
                 val hasError = snapshot.values.any { it != RESULT_OK }
                 when {
                     hasError -> {
+                        val errorCodes = snapshot.values.filter { it != RESULT_OK }.toSet()
+                        if (errorCodes.isNotEmpty()) {
+                            failureCodes[tracker.recipient.number] = errorCodes
+                        }
                         markSent(tracker.recipient.number, false)
                         failed += tracker.recipient
                         onLog("Recipient[${tracker.index}] failed: resultCodes=${snapshot.values}")
@@ -176,7 +182,8 @@ object BatchSmsSender {
                     sent = sent,
                     failed = failed,
                     unsent = unsent,
-                    timedOut = timedOut
+                    timedOut = timedOut,
+                    failureCodes = failureCodes
             )
         } finally {
             for (index in attemptedIndices) {

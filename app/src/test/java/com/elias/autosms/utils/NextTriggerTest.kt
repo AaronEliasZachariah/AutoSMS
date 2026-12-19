@@ -84,4 +84,68 @@ class NextTriggerTest {
         val s = sched(SmsSchedule.FREQUENCY_DAILY, at(2026, 12, 25), h = 10).copy(isRecurring = false)
         assertEquals("2026-12-25 10:00", next(s, at(2026, 12, 7)))
     }
+
+    @Test fun normalizeStartDateForFirstRun_advancesPastHourlyAndCustomHoursToTomorrow() {
+        val now = at(2026, 12, 19, 10, 30)
+        val hourlyPast = sched(SmsSchedule.FREQUENCY_HOURLY, at(2026, 12, 19), h = 9, m = 0)
+        val normalizedHourly = SmsScheduleManager.normalizeStartDateForFirstRun(hourlyPast, now)
+        assertEquals("2026-12-20 00:00", fmt(normalizedHourly.startDate))
+        // Even with allowCatchUp=true (cold reopen / reboot), first trigger stays tomorrow 09:00.
+        assertEquals("2026-12-20 09:00", next(normalizedHourly, at(2026, 12, 19, 10, 31)))
+
+        val customHoursPast =
+                sched(SmsSchedule.FREQUENCY_CUSTOM, at(2026, 12, 19), h = 9, m = 0)
+                        .copy(period = 3, periodUnit = SmsSchedule.UNIT_HOURS)
+        val normalizedCustom = SmsScheduleManager.normalizeStartDateForFirstRun(customHoursPast, now)
+        assertEquals("2026-12-20 00:00", fmt(normalizedCustom.startDate))
+        assertEquals("2026-12-20 09:00", next(normalizedCustom, at(2026, 12, 19, 10, 31)))
+
+        // Future time today is unchanged
+        val hourlyFutureToday = sched(SmsSchedule.FREQUENCY_HOURLY, at(2026, 12, 19), h = 14, m = 0)
+        assertEquals(
+                hourlyFutureToday.startDate,
+                SmsScheduleManager.normalizeStartDateForFirstRun(hourlyFutureToday, now).startDate
+        )
+
+        // Future date is unchanged
+        val hourlyFutureDate = sched(SmsSchedule.FREQUENCY_HOURLY, at(2026, 12, 22), h = 9, m = 0)
+        assertEquals(
+                hourlyFutureDate.startDate,
+                SmsScheduleManager.normalizeStartDateForFirstRun(hourlyFutureDate, now).startDate
+        )
+
+        // Non-hourly schedules are unchanged
+        val dailyPast = sched(SmsSchedule.FREQUENCY_DAILY, at(2026, 12, 19), h = 9, m = 0)
+        assertEquals(
+                dailyPast.startDate,
+                SmsScheduleManager.normalizeStartDateForFirstRun(dailyPast, now).startDate
+        )
+        val oneOffPast = dailyPast.copy(isRecurring = false)
+        assertEquals(
+                oneOffPast.startDate,
+                SmsScheduleManager.normalizeStartDateForFirstRun(oneOffPast, now).startDate
+        )
+    }
+
+    @Test fun hourlyAndCustomHours_anchorFromLastSentTime() {
+        val hourly = sched(SmsSchedule.FREQUENCY_HOURLY, at(2026, 12, 19), h = 9, m = 0)
+        // On-time send at 09:00 keeps exact hourly cadence
+        assertEquals(
+                "2026-12-19 10:00",
+                fmt(SmsScheduleManager.nextTriggerAt(hourly, at(2026, 12, 19, 9, 0), at(2026, 12, 19, 9, 0)))
+        )
+        // Delayed / catch-up send at 09:25 waits a full hour from actual send (10:25), even across reboot
+        assertEquals(
+                "2026-12-19 10:25",
+                fmt(SmsScheduleManager.nextTriggerAt(hourly, at(2026, 12, 19, 9, 40), at(2026, 12, 19, 9, 25)))
+        )
+
+        val custom =
+                sched(SmsSchedule.FREQUENCY_CUSTOM, at(2026, 12, 19), h = 9, m = 0)
+                        .copy(period = 4, periodUnit = SmsSchedule.UNIT_HOURS)
+        assertEquals(
+                "2026-12-19 13:20",
+                fmt(SmsScheduleManager.nextTriggerAt(custom, at(2026, 12, 19, 10, 0), at(2026, 12, 19, 9, 20)))
+        )
+    }
 }

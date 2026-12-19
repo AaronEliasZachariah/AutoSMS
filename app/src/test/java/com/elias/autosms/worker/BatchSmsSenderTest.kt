@@ -326,6 +326,47 @@ class BatchSmsSenderTest {
     }
 
     @Test
+    fun failureCodesCapturePerRecipientErrorsAndStayEmptyForSuccessAndTimeout() = runBlocking {
+        val r3 = Recipient("Dan", "0400000004")
+        val result = BatchSmsSender.sendBatch(
+                pending = listOf(r0, r1, r2, r3),
+                messageFor = { "Hi" },
+                markSent = { _, _ -> },
+                sendToRadio = { idx, _, _, cb ->
+                    when (idx) {
+                        0 -> {
+                            cb(0, BatchSmsSender.RESULT_OK)
+                            1
+                        }
+                        1 -> {
+                            cb(0, SmsDeliveryPolicy.RESULT_ERROR_NO_SERVICE)
+                            1
+                        }
+                        2 -> {
+                            cb(0, BatchSmsSender.RESULT_OK)
+                            cb(1, SmsDeliveryPolicy.RESULT_ERROR_RADIO_OFF)
+                            2
+                        }
+                        else -> 1 // times out
+                    }
+                },
+                dispatchDelayMs = 0L,
+                overallTimeoutMs = 100L
+        )
+
+        assertEquals(listOf(r0, r3), result.sent)
+        assertEquals(listOf(r1, r2), result.failed)
+        assertEquals(listOf(r3), result.timedOut)
+        assertEquals(
+                mapOf(
+                        r1.number to setOf(SmsDeliveryPolicy.RESULT_ERROR_NO_SERVICE),
+                        r2.number to setOf(SmsDeliveryPolicy.RESULT_ERROR_RADIO_OFF)
+                ),
+                result.failureCodes
+        )
+    }
+
+    @Test
     fun staleTokenFromPreviousRunNonceDoesNotHitCurrentAttempt() {
         val oldToken = "work-1:0_aaaa1111:0"
         val newToken = "work-1:1_bbbb2222:0"
