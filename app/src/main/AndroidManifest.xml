@@ -104,6 +104,11 @@
             android:name=".receiver.AlarmReceiver"
             android:exported="false" />
 
+        <!-- receives explicit SmsManager SENT callbacks without dynamic receiver delays -->
+        <receiver
+            android:name=".receiver.SmsSentReceiver"
+            android:exported="false" />
+
         <!-- alarms don't survive reboot, so we reschedule all enabled ones here.
              Each action lives in its own filter: putting <data scheme="package"> in a
              shared filter would block BOOT_COMPLETED (it carries no data URI). The

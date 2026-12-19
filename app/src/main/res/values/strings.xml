@@ -204,7 +204,7 @@
 
     <!-- Many recipients warning -->
     <string name="many_recipients_title">Sending to %1$d people</string>
-    <string name="many_recipients_message">Your carrier may charge for each text, and may limit or block how many you send in a short time. AutoSMS pauses about a second between messages. Continue?</string>
+    <string name="many_recipients_message">Your carrier may charge for each text, and may limit or block how many you send in a short time. AutoSMS spaces messages briefly apart. Continue?</string>
     <string name="many_recipients_continue">Save anyway</string>
 
     <!-- Schedule list -->
