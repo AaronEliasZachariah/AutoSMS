@@ -31,6 +31,7 @@ object SmsFallbackNotifier {
     const val CHANNEL_ID = "tap_to_send"
     const val SENT_CHANNEL_ID = "sent_confirmations"
     const val PROGRESS_CHANNEL_ID = "send_progress"
+    private const val GUIDE_REQUEST_CODE = 0x5A5001
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -60,6 +61,16 @@ object SmsFallbackNotifier {
             Intent(Intent.ACTION_SENDTO, ("smsto:" + Uri.encode(phoneNumber)).toUri()).apply {
                 putExtra("sms_body", message)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+
+    fun buildOpenPermissionGuideIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_OPEN_PERMISSION_GUIDE, true)
+                addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
             }
 
     fun canPostNotifications(context: Context): Boolean {
@@ -97,15 +108,27 @@ object SmsFallbackNotifier {
                     compose,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val turnOnTextingIntent = PendingIntent.getActivity(
+                    context,
+                    GUIDE_REQUEST_CODE,
+                    buildOpenPermissionGuideIntent(context),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_notification_send)
                     .setContentTitle(context.getString(R.string.fallback_notification_title, r.name))
                     .setContentText(text)
+                    .setSubText(context.getString(R.string.fallback_notification_subtext))
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_REMINDER)
                     .setContentIntent(contentIntent)
                     .addAction(0, context.getString(R.string.fallback_notification_action), contentIntent)
+                    .addAction(
+                            0,
+                            context.getString(R.string.fallback_notification_turn_on_texting),
+                            turnOnTextingIntent
+                    )
                     .setAutoCancel(true)
                     .build()
             posted = post(context, tagFor(schedule.id), index, notification) || posted

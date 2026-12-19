@@ -43,8 +43,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var viewModel: MainViewModel
     private lateinit var adapter: SmsScheduleAdapter
     private var isReady = false
+    private var bannerDismissedUntilLeave = false
+    private var pendingEnableScheduleId: Long? = null
 
     companion object {
+        const val EXTRA_OPEN_PERMISSION_GUIDE = "open_permission_guide"
         // Per-process guards so these system prompts don't reappear on every rotation/launch.
         private var exactAlarmPromptShownThisProcess = false
         private var notificationPromptShownThisProcess = false
@@ -57,6 +60,9 @@ class MainActivity : AppCompatActivity() {
                 if (result.resultCode == RESULT_OK && SmsPermission.isGranted(this)) {
                     Toast.makeText(this, getString(R.string.permissions_granted), Toast.LENGTH_SHORT).show()
                     checkSpecialPermissions()
+                } else if (!SmsPermission.isGranted(this) && AppPrefs.wasSmsPermissionDenied(this)) {
+                    // User hit a denial / restricted-settings block on first launch: guide them right away.
+                    SmsPermissionGuideSheet.show(supportFragmentManager)
                 } else {
                     // Reminder mode: the tap-to-send notification needs POST_NOTIFICATIONS on 13+.
                     requestNotificationPermissionIfNeeded()
@@ -106,9 +112,17 @@ class MainActivity : AppCompatActivity() {
         setupFab()
         setupReminderModeBanner()
         setupSortButton()
-        if (savedInstanceState == null) checkPermissions()
+        setupPermissionGuideResultListener()
+        val openedGuideFromIntent = handleGuideIntent(intent)
+        if (savedInstanceState == null && !openedGuideFromIntent) checkPermissions()
         observeSchedules()
         restoreAlarmsIfNeeded()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleGuideIntent(intent)
     }
 
     override fun onResume() {
@@ -116,6 +130,14 @@ class MainActivity : AppCompatActivity() {
         updateReminderModeBanner()
         // "A quick favour" review card after the 3rd successful automated send.
         ReviewPrompter.maybeShow(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Dismissible only for the current visit: bring the banner back on next return/launch.
+        if (!isChangingConfigurations) {
+            bannerDismissedUntilLeave = false
+        }
     }
 
     override fun onDestroy() {
@@ -164,7 +186,17 @@ class MainActivity : AppCompatActivity() {
         adapter =
                 SmsScheduleAdapter(
                         onToggleClick = { schedule ->
-                            viewModel.toggleSchedule(schedule.id, !schedule.isEnabled)
+                            val turningOn = !schedule.isEnabled
+                            if (turningOn && !SmsPermission.isGranted(this)) {
+                                pendingEnableScheduleId = schedule.id
+                                // Revert switch visually until SEND_SMS is granted.
+                                adapter.notifyDataSetChanged()
+                                bannerDismissedUntilLeave = false
+                                updateReminderModeBanner()
+                                SmsPermissionGuideSheet.show(supportFragmentManager)
+                            } else {
+                                viewModel.toggleSchedule(schedule.id, turningOn)
+                            }
                         },
                         onEditClick = { schedule ->
                             val intent = Intent(this, AddEditScheduleActivity::class.java)
@@ -183,12 +215,48 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupReminderModeBanner() {
-        binding.btnEnableAutoSend.setOnClickListener { launchDisclosure() }
+        val openGuide = { SmsPermissionGuideSheet.show(supportFragmentManager) }
+        binding.btnEnableAutoSend.setOnClickListener { openGuide() }
+        binding.cardReminderMode.setOnClickListener { openGuide() }
+        binding.btnDismissSmsBanner.setOnClickListener {
+            bannerDismissedUntilLeave = true
+            updateReminderModeBanner()
+        }
     }
 
     private fun updateReminderModeBanner() {
+        val show = !SmsPermission.isGranted(this) && !bannerDismissedUntilLeave
         binding.cardReminderMode.visibility =
-                if (SmsPermission.isGranted(this)) android.view.View.GONE else android.view.View.VISIBLE
+                if (show) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    private fun setupPermissionGuideResultListener() {
+        supportFragmentManager.setFragmentResultListener(
+                SmsPermissionGuideSheet.REQUEST_KEY,
+                this
+        ) { _, bundle ->
+            val granted =
+                    bundle.getBoolean(SmsPermissionGuideSheet.RESULT_GRANTED, false) &&
+                            SmsPermission.isGranted(this)
+            updateReminderModeBanner()
+            val pendingId = pendingEnableScheduleId
+            pendingEnableScheduleId = null
+            if (granted && pendingId != null) {
+                viewModel.toggleSchedule(pendingId, true)
+            }
+            if (granted) {
+                checkSpecialPermissions()
+            }
+        }
+    }
+
+    private fun handleGuideIntent(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PERMISSION_GUIDE, false) != true) return false
+        intent.removeExtra(EXTRA_OPEN_PERMISSION_GUIDE)
+        bannerDismissedUntilLeave = false
+        updateReminderModeBanner()
+        SmsPermissionGuideSheet.show(supportFragmentManager)
+        return true
     }
 
     // Schedules can always be created: without SEND_SMS they run in reminder

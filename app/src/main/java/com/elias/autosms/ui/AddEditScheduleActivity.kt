@@ -48,6 +48,7 @@ import com.elias.autosms.databinding.ItemGroupBinding
 import com.elias.autosms.databinding.ItemGroupMemberBinding
 import com.elias.autosms.databinding.SheetGroupEditorBinding
 import com.elias.autosms.databinding.SheetGroupPickerBinding
+import com.elias.autosms.utils.SmsPermission
 import com.elias.autosms.viewmodel.AddEditScheduleViewModel
 import com.elias.autosms.viewmodel.AddEditScheduleViewModelFactory
 import com.elias.autosms.viewmodel.SaveResult
@@ -95,6 +96,8 @@ class AddEditScheduleActivity : AppCompatActivity() {
     private var scheduleId: Long = 0
     private var originalCreatedAt: Long = System.currentTimeMillis()
     private var selectedDateMillis: Long = MaterialDatePicker.todayInUtcMilliseconds()
+    private var pendingSchedule: SmsSchedule? = null
+    private var pendingRecipientCount: Int = 0
 
     // handle result from contact picker
     private val contactPickerLauncher =
@@ -128,7 +131,26 @@ class AddEditScheduleActivity : AppCompatActivity() {
 
         setupViewModel()
         setupViews()
+        setupPermissionGuideResultListener()
         handleIntent()
+    }
+
+    private fun setupPermissionGuideResultListener() {
+        supportFragmentManager.setFragmentResultListener(
+                SmsPermissionGuideSheet.REQUEST_KEY,
+                this
+        ) { _, bundle ->
+            val granted =
+                    bundle.getBoolean(SmsPermissionGuideSheet.RESULT_GRANTED, false) &&
+                            SmsPermission.isGranted(this)
+            val schedule = pendingSchedule
+            val count = pendingRecipientCount
+            pendingSchedule = null
+            pendingRecipientCount = 0
+            if (granted && schedule != null) {
+                confirmAndPersist(schedule, count)
+            }
+        }
     }
 
     // Refresh groups in case anything changed while away.
@@ -669,6 +691,16 @@ class AddEditScheduleActivity : AppCompatActivity() {
                         groupId = groupId
                 )
 
+        if (!SmsPermission.isGranted(this)) {
+            pendingSchedule = schedule
+            pendingRecipientCount = recipientCount
+            SmsPermissionGuideSheet.show(supportFragmentManager)
+            return
+        }
+        confirmAndPersist(schedule, recipientCount)
+    }
+
+    private fun confirmAndPersist(schedule: SmsSchedule, recipientCount: Int) {
         if (recipientCount > GroupColours.LARGE_GROUP_THRESHOLD) {
             // Carrier charges/limits: make the user confirm before we commit to it.
             MaterialAlertDialogBuilder(this)

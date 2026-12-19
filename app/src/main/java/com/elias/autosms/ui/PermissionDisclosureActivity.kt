@@ -1,10 +1,7 @@
 package com.elias.autosms.ui
 
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -16,6 +13,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.elias.autosms.R
 import com.elias.autosms.databinding.ActivityPermissionDisclosureBinding
 import com.elias.autosms.utils.AppPrefs
+import com.elias.autosms.utils.SettingsIntents
 import com.elias.autosms.utils.SmsPermission
 
 /**
@@ -30,6 +28,11 @@ class PermissionDisclosureActivity : AppCompatActivity() {
     private val requestSms =
             registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 AppPrefs.setSmsPermissionAsked(this)
+                if (granted) {
+                    AppPrefs.clearSmsPermissionDenied(this)
+                } else {
+                    AppPrefs.setSmsPermissionDenied(this)
+                }
                 finishWith(granted)
             }
 
@@ -69,15 +72,12 @@ class PermissionDisclosureActivity : AppCompatActivity() {
             finishWith(true)
             return
         }
-        val permanentlyDenied = AppPrefs.wasSmsPermissionAsked(this) &&
+        val permanentlyDenied = AppPrefs.wasSmsPermissionDenied(this) &&
                 !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.SEND_SMS)
         if (permanentlyDenied) {
             // The system won't show the dialog again; send the user to App info instead.
             Toast.makeText(this, R.string.disclosure_open_settings_hint, Toast.LENGTH_LONG).show()
-            startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                            .setData(Uri.fromParts("package", packageName, null))
-            )
+            SettingsIntents.openAppDetails(this)
         } else {
             requestSms.launch(Manifest.permission.SEND_SMS)
         }
