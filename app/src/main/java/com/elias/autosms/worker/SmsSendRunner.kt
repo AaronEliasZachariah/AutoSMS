@@ -569,6 +569,7 @@ object SmsSendRunner {
                         )
                 smsScheduleManager.recordLastSentTime(scheduleId, effectiveLastSent)
             }
+            if (confirmedSent.size == recipients.size) smsScheduleManager.markConfirmed(scheduleId)
             if (confirmedSent.isNotEmpty()) {
                 AppPrefs.recordSuccessfulSend(appContext)
             }

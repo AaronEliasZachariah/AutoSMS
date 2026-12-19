@@ -7,6 +7,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.elias.autosms.R
+import com.elias.autosms.utils.ScheduleRow
 import android.content.res.ColorStateList
 import com.elias.autosms.data.GroupColours
 import com.elias.autosms.data.GroupWithCount
@@ -18,14 +19,14 @@ class SmsScheduleAdapter(
         private val onToggleClick: (SmsSchedule, Boolean) -> Unit,
         private val onEditClick: (SmsSchedule) -> Unit,
         private val onDeleteClick: (SmsSchedule) -> Unit
-) : ListAdapter<SmsSchedule, SmsScheduleAdapter.SmsScheduleViewHolder>(DiffCallback) {
+) : ListAdapter<ScheduleRow, SmsScheduleAdapter.SmsScheduleViewHolder>(DiffCallback) {
 
-    object DiffCallback : DiffUtil.ItemCallback<SmsSchedule>() {
-        override fun areItemsTheSame(oldItem: SmsSchedule, newItem: SmsSchedule): Boolean {
-            return oldItem.id == newItem.id
+    object DiffCallback : DiffUtil.ItemCallback<ScheduleRow>() {
+        override fun areItemsTheSame(oldItem: ScheduleRow, newItem: ScheduleRow): Boolean {
+            return oldItem.schedule.id == newItem.schedule.id
         }
 
-        override fun areContentsTheSame(oldItem: SmsSchedule, newItem: SmsSchedule): Boolean {
+        override fun areContentsTheSame(oldItem: ScheduleRow, newItem: ScheduleRow): Boolean {
             return oldItem == newItem
         }
     }
@@ -43,13 +44,17 @@ class SmsScheduleAdapter(
             RecyclerView.ViewHolder(binding.root) {
 
         fun bind(
-                schedule: SmsSchedule,
+                row: ScheduleRow,
                 group: GroupWithCount?,
                 onToggleClick: (SmsSchedule, Boolean) -> Unit,
                 onEditClick: (SmsSchedule) -> Unit,
                 onDeleteClick: (SmsSchedule) -> Unit
         ) {
+            val schedule = row.schedule
             binding.apply {
+                textMonth.text = row.heading
+                textMonth.visibility = if (row.heading == null) View.GONE else View.VISIBLE
+                androidx.core.view.ViewCompat.setAccessibilityHeading(textMonth, true)
                 val ctx = binding.root.context
                 if (schedule.groupId == null) {
                     textContactName.text = schedule.recipientSummary()
@@ -75,11 +80,7 @@ class SmsScheduleAdapter(
                     }
                 }
                 textMessage.text = schedule.message
-                val cal = java.util.Calendar.getInstance().apply {
-                    set(java.util.Calendar.HOUR_OF_DAY, schedule.hour)
-                    set(java.util.Calendar.MINUTE, schedule.minute)
-                }
-                textTime.text = android.text.format.DateFormat.getTimeFormat(ctx).format(cal.time)
+                textTime.text = row.label
                 switchEnabled.contentDescription = ctx.getString(R.string.switch_for, textContactName.text, textTime.text)
                 buttonEdit.contentDescription = ctx.getString(R.string.edit_for, textContactName.text)
                 buttonDelete.contentDescription = ctx.getString(R.string.delete_for, textContactName.text)
@@ -142,7 +143,7 @@ class SmsScheduleAdapter(
 
     override fun onBindViewHolder(holder: SmsScheduleViewHolder, position: Int) {
         val item = getItem(position)
-        holder.bind(item, item.groupId?.let { groups[it] }, onToggleClick, onEditClick, onDeleteClick)
+        holder.bind(item, item.schedule.groupId?.let { groups[it] }, onToggleClick, onEditClick, onDeleteClick)
     }
 
     override fun onViewRecycled(holder: SmsScheduleViewHolder) {

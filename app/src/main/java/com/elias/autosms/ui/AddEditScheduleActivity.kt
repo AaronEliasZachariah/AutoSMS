@@ -574,7 +574,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
     }
 
     private fun updateDateDisplay() {
-        val format = SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault())
+        val format = android.text.format.DateFormat.getMediumDateFormat(this)
         binding.textSelectedDate.text = format.format(Date(selectedDateMillis))
     }
 

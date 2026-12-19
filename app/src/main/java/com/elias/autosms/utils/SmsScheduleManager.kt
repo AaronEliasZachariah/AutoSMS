@@ -175,6 +175,7 @@ class SmsScheduleManager(private val context: Context) {
                         .remove("alarm_$scheduleId")
                         .remove("alarm_inexact_$scheduleId")
         if (clearSendHistory) {
+            editor.remove("confirmed_$scheduleId")
             editor.remove("last_sent_$scheduleId")
             editor.remove("fired_$scheduleId")
         }
@@ -219,6 +220,12 @@ class SmsScheduleManager(private val context: Context) {
                 .remove("alarm_inexact_$scheduleId")
                 .apply()
     }
+
+    fun markConfirmed(id: Long) {
+        alarmPrefs.edit().putBoolean("confirmed_$id", true).apply()
+    }
+
+    fun wasConfirmed(id: Long) = alarmPrefs.getBoolean("confirmed_$id", false)
 
     fun recordLastSentTime(scheduleId: Long, sentAtMillis: Long) {
         if (sentAtMillis <= 0L) return

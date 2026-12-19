@@ -139,8 +139,24 @@ class MainActivity : AppCompatActivity() {
         handleReminderIntent(intent)
     }
 
+    private val clockChanged = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            viewModel.updateSortedList()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ContextCompat.registerReceiver(this, clockChanged, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
     override fun onResume() {
         super.onResume()
+        viewModel.updateSortedList()
         updateReminderModeBanner()
         if (disclosureOpen || supportFragmentManager.findFragmentByTag(SmsPermissionGuideSheet.TAG) != null) return
         // One-time explained battery-exemption prompt only after the first schedule is created.
@@ -151,6 +167,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        unregisterReceiver(clockChanged)
         super.onStop()
         // Dismissible only for the current visit: bring the banner back on next return/launch.
         if (!isChangingConfigurations) {
@@ -346,6 +363,7 @@ class MainActivity : AppCompatActivity() {
             val currentField = viewModel.getSortField()
             val radioId =
                     when (currentField) {
+                        MainViewModel.SortField.NEXT -> R.id.radioNext
                         MainViewModel.SortField.CREATED -> R.id.radioCreated
                         MainViewModel.SortField.TIME -> R.id.radioTime
                         MainViewModel.SortField.START_DATE -> R.id.radioDate
@@ -366,6 +384,7 @@ class MainActivity : AppCompatActivity() {
             radioGroup.setOnCheckedChangeListener { _, checkedId ->
                 val newField =
                         when (checkedId) {
+                            R.id.radioNext -> MainViewModel.SortField.NEXT
                             R.id.radioCreated -> MainViewModel.SortField.CREATED
                             R.id.radioTime -> MainViewModel.SortField.TIME
                             R.id.radioDate -> MainViewModel.SortField.START_DATE
