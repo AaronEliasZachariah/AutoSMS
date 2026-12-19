@@ -182,9 +182,8 @@ class MainActivity : AppCompatActivity() {
 
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
         binding.recyclerView.adapter = adapter
-
-        // Set fixed size for better performance
-        binding.recyclerView.setHasFixedSize(true)
+        // Do not call setHasFixedSize(true): recyclerView is wrap_content inside a
+        // NestedScrollView, so adapter updates must trigger requestLayout() to grow/shrink.
     }
 
     private fun setupReminderModeBanner() {
