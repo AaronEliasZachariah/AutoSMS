@@ -1,6 +1,10 @@
 package com.elias.autosms.worker
 
 import com.elias.autosms.data.SmsSchedule
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class LatenessDecision {
     SEND,
@@ -32,6 +36,17 @@ enum class RescheduleAction {
     DISABLE_ONE_OFF
 }
 
+data class ActiveWorkSummary(
+        val isRunning: Boolean,
+        val runId: String?
+)
+
+enum class ExistingWorkDecision {
+    PROCEED,
+    SKIP_SAME_RUN_RUNNING,
+    NOTIFY_SUPERSEDED_AND_PROCEED
+}
+
 /**
  * Pure Kotlin policy for alarm-to-send dispatch, inexact-alarm lateness checks,
  * transient radio retry backoff across the cutoff window, and post-run state updates.
@@ -57,9 +72,12 @@ object SmsDeliveryPolicy {
     const val DIRECT_SEND_MAX_RECIPIENTS = 3
     const val DIRECT_SEND_CALLBACK_TIMEOUT_MS = 20_000L
     const val DIRECT_SEND_WAKE_LOCK_TIMEOUT_MS = 30_000L
+    const val DIRECT_BACKSTOP_DELAY_MS = 90_000L
+    const val WORK_MANAGER_AWAIT_TIMEOUT_MS = 5_000L
+    const val RUN_ID_TAG_PREFIX = "run_id:"
 
     const val EXACT_ALARM_STRICT_TOLERANCE_MINUTES = 1L
-    const val INEXACT_ALARM_TOLERANCE_MINUTES = 15L
+    const val INEXACT_ALARM_TOLERANCE_MINUTES = 120L
     const val NEXT_OCCURRENCE_RETRY_BUFFER_MS = 60_000L
 
     const val NON_TRANSIENT_MAX_ATTEMPTS = 3
@@ -90,6 +108,58 @@ object SmsDeliveryPolicy {
             fallbackId: String = ""
     ): String =
             if (scheduledTimeMillis > 0L) "$scheduleId@$scheduledTimeMillis" else fallbackId
+
+    fun runIdTag(sendRunId: String): String = "$RUN_ID_TAG_PREFIX$sendRunId"
+
+    fun parseRunIdTag(tag: String): String? =
+            if (tag.startsWith(RUN_ID_TAG_PREFIX) && tag.length > RUN_ID_TAG_PREFIX.length) {
+                tag.removePrefix(RUN_ID_TAG_PREFIX)
+            } else {
+                null
+            }
+
+    fun inspectExistingWork(
+            currentRunId: String,
+            activeWorks: List<ActiveWorkSummary>
+    ): ExistingWorkDecision =
+            when {
+                activeWorks.any { it.isRunning && it.runId == currentRunId } ->
+                    ExistingWorkDecision.SKIP_SAME_RUN_RUNNING
+                activeWorks.any { it.runId != currentRunId } ->
+                    ExistingWorkDecision.NOTIFY_SUPERSEDED_AND_PROCEED
+                else -> ExistingWorkDecision.PROCEED
+            }
+
+    fun shouldCancelDirectBackstop(outcome: SendRunOutcome): Boolean =
+            outcome != SendRunOutcome.RETRY_SCHEDULED && outcome != SendRunOutcome.CANCELLED
+
+    fun shouldNotifyInexactLateSkip(decision: LatenessDecision, wasInexactAlarm: Boolean): Boolean =
+            decision != LatenessDecision.SEND && wasInexactAlarm
+
+    fun isOneOffRearmedByEdit(scheduledTimeMillis: Long, storedAlarmTimeMillis: Long): Boolean =
+            scheduledTimeMillis > 0L &&
+                    storedAlarmTimeMillis > 0L &&
+                    storedAlarmTimeMillis != scheduledTimeMillis
+
+    suspend fun <T> awaitBounded(
+            timeoutMs: Long = WORK_MANAGER_AWAIT_TIMEOUT_MS,
+            onError: (String, Throwable?) -> Unit = { _, _ -> },
+            block: suspend () -> T
+    ): T? =
+            try {
+                val result = withTimeoutOrNull(timeoutMs) { block() }
+                if (result == null) {
+                    onError("Timed out after ${timeoutMs}ms awaiting WorkManager", null)
+                }
+                result
+            } catch (e: CancellationException) {
+                coroutineContext.ensureActive()
+                onError("WorkManager operation future was cancelled", e)
+                null
+            } catch (e: Exception) {
+                onError("Could not await WorkManager operation", e)
+                null
+            }
 
     fun decideRescheduleAction(
             isRecurring: Boolean,
@@ -268,10 +338,16 @@ object SmsDeliveryPolicy {
         }
     }
 
-    fun shouldDisableOneOffAfterRun(isRecurring: Boolean, outcome: SendRunOutcome): Boolean =
+    fun shouldDisableOneOffAfterRun(
+            isRecurring: Boolean,
+            outcome: SendRunOutcome,
+            scheduledTimeMillis: Long = 0L,
+            storedAlarmTimeMillis: Long = 0L
+    ): Boolean =
             !isRecurring &&
                     outcome != SendRunOutcome.RETRY_SCHEDULED &&
-                    outcome != SendRunOutcome.CANCELLED
+                    outcome != SendRunOutcome.CANCELLED &&
+                    !isOneOffRearmedByEdit(scheduledTimeMillis, storedAlarmTimeMillis)
 
     fun computeEffectiveLastSentAt(scheduledTimeMillis: Long, actualSendMillis: Long): Long =
             if (scheduledTimeMillis > 0L) {

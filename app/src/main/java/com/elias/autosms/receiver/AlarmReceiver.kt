@@ -6,12 +6,19 @@ import android.content.Intent
 import android.os.PowerManager
 import android.util.Log
 import androidx.work.ExistingWorkPolicy
-import androidx.work.Operation
 import androidx.work.WorkManager
+import com.elias.autosms.data.PhoneNumbers
+import com.elias.autosms.data.Recipient
+import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.data.SmsScheduleDatabase
+import com.elias.autosms.utils.SmsFallbackNotifier
 import com.elias.autosms.utils.SmsPermission
 import com.elias.autosms.utils.SmsScheduleManager
+import com.elias.autosms.worker.ActiveWorkSummary
+import com.elias.autosms.worker.ExistingWorkDecision
 import com.elias.autosms.worker.LatenessDecision
+import com.elias.autosms.worker.SendNotificationPolicy
+import com.elias.autosms.worker.SendProgressCodec
 import com.elias.autosms.worker.SendRunOutcome
 import com.elias.autosms.worker.SmsDeliveryPolicy
 import com.elias.autosms.worker.SmsSendRunner
@@ -81,7 +88,13 @@ class AlarmReceiver : BroadcastReceiver() {
                 val database = SmsScheduleDatabase.getDatabase(appContext)
                 val schedule = database.smsScheduleDao().getScheduleById(scheduleId)
 
-                if (schedule != null && schedule.isEnabled && schedule.isRecurring) {
+                if (schedule == null || !schedule.isEnabled) {
+                    Log.d(TAG, "Schedule $scheduleId is disabled or deleted, skipping")
+                    SmsSendRunner.clearProgress(appContext, scheduleId)
+                    return@launch
+                }
+
+                if (schedule.isRecurring) {
                     scheduleManager.scheduleRepeatingWork(
                             schedule,
                             isRescheduleForNextInterval = true,
@@ -89,7 +102,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     )
                 }
 
-                if (schedule != null && schedule.isEnabled && scheduledTime > 0L) {
+                if (scheduledTime > 0L) {
                     val now = System.currentTimeMillis()
                     val decision =
                             SmsDeliveryPolicy.evaluateLateness(
@@ -106,12 +119,19 @@ class AlarmReceiver : BroadcastReceiver() {
                                 "Skipping SMS for schedule $scheduleId ($decision, ${diffMinutes}min late, " +
                                         "inexact=$effectiveInexact)"
                         )
+                        if (SmsDeliveryPolicy.shouldNotifyInexactLateSkip(decision, effectiveInexact)) {
+                            SmsFallbackNotifier.notifySkippedLateInexact(appContext, schedule, diffMinutes)
+                        }
+                        val storedAlarmTime = scheduleManager.getStoredAlarmTime(scheduleId)
                         if (SmsDeliveryPolicy.shouldDisableOneOffAfterRun(
                                         isRecurring = schedule.isRecurring,
-                                        outcome = SendRunOutcome.SKIPPED_LATE
+                                        outcome = SendRunOutcome.SKIPPED_LATE,
+                                        scheduledTimeMillis = scheduledTime,
+                                        storedAlarmTimeMillis = storedAlarmTime
                                 )
                         ) {
                             database.smsScheduleDao().updateEnabled(scheduleId, false)
+                            scheduleManager.cancelAlarm(scheduleId)
                             scheduleManager.clearStoredAlarm(scheduleId)
                         }
                         return@launch
@@ -119,36 +139,70 @@ class AlarmReceiver : BroadcastReceiver() {
                     latenessChecked = true
                 }
 
+                val existingActive = SmsWorker.getActiveWorkSummaries(appContext, scheduleId)
+                when (SmsDeliveryPolicy.inspectExistingWork(sendRunId, existingActive)) {
+                    ExistingWorkDecision.SKIP_SAME_RUN_RUNNING -> {
+                        Log.d(
+                                TAG,
+                                "Schedule $scheduleId (run=$sendRunId) already running in SmsWorker; skipping direct alarm"
+                        )
+                        return@launch
+                    }
+                    ExistingWorkDecision.NOTIFY_SUPERSEDED_AND_PROCEED -> {
+                        notifySupersededRetryIfNeeded(
+                                appContext,
+                                database,
+                                schedule,
+                                existingActive,
+                                sendRunId
+                        )
+                    }
+                    ExistingWorkDecision.PROCEED -> Unit
+                }
+
                 val recipientCount =
                         when {
-                            schedule == null -> 0
                             schedule.groupId != null ->
                                 database.groupDao().getMembers(schedule.groupId).size
                             else -> schedule.recipients().size
                         }
 
                 val sendDirectly =
-                        schedule == null ||
-                                !schedule.isEnabled ||
-                                !SmsPermission.isGranted(appContext) ||
+                        !SmsPermission.isGranted(appContext) ||
                                 recipientCount == 0 ||
                                 SmsDeliveryPolicy.shouldSendDirectlyInReceiver(recipientCount)
 
                 if (sendDirectly) {
-                    WorkManager.getInstance(appContext)
-                            .cancelUniqueWork(SmsWorker.workName(scheduleId))
-                    SmsSendRunner.execute(
-                            context = appContext,
-                            scheduleId = scheduleId,
-                            scheduledTime = scheduledTime,
-                            wasInexactAlarm = effectiveInexact,
-                            sendRunId = sendRunId,
-                            attemptIndex = 0,
-                            firstAttemptTime = System.currentTimeMillis(),
-                            skipInitialLatenessCheck = latenessChecked,
-                            callbackTimeoutMs = SmsDeliveryPolicy.DIRECT_SEND_CALLBACK_TIMEOUT_MS,
-                            fromWorker = false
-                    )
+                    val backstop =
+                            SmsWorker.enqueueDelayedBackstop(
+                                    context = appContext,
+                                    scheduleId = scheduleId,
+                                    contactName = contactName,
+                                    phoneNumber = phoneNumber,
+                                    scheduledTime = scheduledTime,
+                                    wasInexactAlarm = effectiveInexact,
+                                    sendRunId = sendRunId,
+                                    existingWorkPolicy = ExistingWorkPolicy.REPLACE,
+                                    skipLatenessCheck = true
+                            )
+                    SmsWorker.awaitOperation(backstop.operation)
+                    val execution =
+                            SmsSendRunner.execute(
+                                    context = appContext,
+                                    scheduleId = scheduleId,
+                                    scheduledTime = scheduledTime,
+                                    wasInexactAlarm = effectiveInexact,
+                                    sendRunId = sendRunId,
+                                    attemptIndex = 0,
+                                    firstAttemptTime = System.currentTimeMillis(),
+                                    skipInitialLatenessCheck = latenessChecked,
+                                    callbackTimeoutMs = SmsDeliveryPolicy.DIRECT_SEND_CALLBACK_TIMEOUT_MS,
+                                    fromWorker = false
+                            )
+                    if (SmsDeliveryPolicy.shouldCancelDirectBackstop(execution.outcome)) {
+                        val cancelOp = WorkManager.getInstance(appContext).cancelWorkById(backstop.workId)
+                        SmsWorker.awaitOperation(cancelOp)
+                    }
                 } else {
                     Log.d(
                             TAG,
@@ -166,7 +220,7 @@ class AlarmReceiver : BroadcastReceiver() {
                                     existingWorkPolicy = ExistingWorkPolicy.REPLACE,
                                     skipLatenessCheck = latenessChecked
                             )
-                    awaitEnqueue(op)
+                    SmsWorker.awaitOperation(op)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -184,7 +238,7 @@ class AlarmReceiver : BroadcastReceiver() {
                                 existingWorkPolicy = ExistingWorkPolicy.REPLACE,
                                 skipLatenessCheck = latenessChecked
                         )
-                awaitEnqueue(op)
+                SmsWorker.awaitOperation(op)
             } finally {
                 unmarkInFlight(scheduleId)
                 try {
@@ -196,13 +250,50 @@ class AlarmReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun awaitEnqueue(op: Operation) {
+    private suspend fun notifySupersededRetryIfNeeded(
+            appContext: Context,
+            database: SmsScheduleDatabase,
+            schedule: SmsSchedule,
+            existingActive: List<ActiveWorkSummary>,
+            currentRunId: String
+    ) {
         try {
-            op.result.get()
+            SmsFallbackNotifier.cancelSendProgress(appContext, schedule.id)
+            val supersededRunIds =
+                    existingActive.mapNotNull { it.runId }.filter { it != currentRunId }.distinct()
+            val failedNames =
+                    if (supersededRunIds.isEmpty()) {
+                        schedule.recipientSummary()
+                    } else {
+                        val countryIso = PhoneNumbers.deviceCountryIso(appContext)
+                        val recipients =
+                                if (schedule.groupId != null) {
+                                    database.groupDao().getMembers(schedule.groupId).map {
+                                        Recipient(it.displayName, it.number)
+                                    }
+                                } else {
+                                    schedule.recipients()
+                                }
+                        val alreadySent =
+                                supersededRunIds.flatMapTo(HashSet()) { oldRunId ->
+                                    SmsSendRunner.loadProgress(appContext, schedule.id, oldRunId, countryIso)
+                                }
+                        if (recipients.isNotEmpty()) {
+                            val unsent =
+                                    recipients.filter { r ->
+                                        SendProgressCodec.recipientKey(r.number, countryIso) !in alreadySent
+                                    }
+                            if (unsent.isEmpty()) return
+                            SendNotificationPolicy.formatNamesSummary(unsent.map { it.name })
+                        } else {
+                            schedule.recipientSummary()
+                        }
+                    }
+            SmsFallbackNotifier.notifySupersededRetry(appContext, schedule, failedNames)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Could not await WorkManager enqueue", e)
+            Log.w(TAG, "Could not post superseded retry notice for schedule ${schedule.id}", e)
         }
     }
 

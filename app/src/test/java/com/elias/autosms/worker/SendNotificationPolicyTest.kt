@@ -278,6 +278,29 @@ class SendNotificationPolicyTest {
                 SendNotificationPolicy.INVALID_NUMBERS_NOTIFICATION_ID,
                 SendNotificationPolicy.SKIPPED_NOTIFICATION_ID
         )
+        val allIds = listOf(
+                SendNotificationPolicy.SENT_NOTIFICATION_ID,
+                SendNotificationPolicy.PROGRESS_NOTIFICATION_ID,
+                SendNotificationPolicy.SKIPPED_NOTIFICATION_ID,
+                SendNotificationPolicy.INVALID_NUMBERS_NOTIFICATION_ID,
+                SendNotificationPolicy.INEXACT_SKIP_NOTIFICATION_ID,
+                SendNotificationPolicy.SUPERSEDED_RETRY_NOTIFICATION_ID
+        )
+        assertEquals(allIds.size, allIds.toSet().size)
+        assertEquals("inexact_skip_42", SendNotificationPolicy.inexactSkipTagFor(42L))
+        assertEquals("superseded_42", SendNotificationPolicy.supersededRetryTagFor(42L))
+        assertNotEquals(
+                SendNotificationPolicy.inexactSkipTagFor(42L),
+                SendNotificationPolicy.supersededRetryTagFor(42L)
+        )
+        assertNotEquals(
+                SendNotificationPolicy.inexactSkipTagFor(42L),
+                SendNotificationPolicy.sentTagFor(42L)
+        )
+        assertNotEquals(
+                SendNotificationPolicy.supersededRetryTagFor(42L),
+                SendNotificationPolicy.sentTagFor(42L)
+        )
     }
 
     @Test

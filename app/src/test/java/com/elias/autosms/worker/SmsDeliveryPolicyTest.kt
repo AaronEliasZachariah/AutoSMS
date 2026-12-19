@@ -1,9 +1,17 @@
 package com.elias.autosms.worker
 
 import com.elias.autosms.data.SmsSchedule
+import java.util.concurrent.CancellationException as JavaCancellationException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class SmsDeliveryPolicyTest {
@@ -46,18 +54,24 @@ class SmsDeliveryPolicyTest {
                 LatenessDecision.SKIP_STRICT_LATE,
                 SmsDeliveryPolicy.evaluateLateness(base, base + 2 * min, false, 120, false)
         )
-        // Inexact alarm + sendIfMissed=false sends within bounded 15-min tolerance, then skips
+        // Inexact alarm + sendIfMissed=false sends within bounded 120-min tolerance, then skips
         assertEquals(
                 LatenessDecision.SEND,
-                SmsDeliveryPolicy.evaluateLateness(base, base + 12 * min, false, 120, true)
+                SmsDeliveryPolicy.evaluateLateness(base, base + 20 * min, false, 120, true)
         )
         assertEquals(
                 LatenessDecision.SEND,
-                SmsDeliveryPolicy.evaluateLateness(base, base + 15 * min, false, 120, true)
+                SmsDeliveryPolicy.evaluateLateness(base, base + 120 * min, false, 120, true)
         )
         assertEquals(
                 LatenessDecision.SKIP_STRICT_LATE,
-                SmsDeliveryPolicy.evaluateLateness(base, base + 16 * min, false, 120, true)
+                SmsDeliveryPolicy.evaluateLateness(
+                        base,
+                        base + 121 * min,
+                        false,
+                        SmsSchedule.CUTOFF_NO_LIMIT,
+                        true
+                )
         )
         assertEquals(
                 LatenessDecision.SKIP_STRICT_LATE,
@@ -107,8 +121,16 @@ class SmsDeliveryPolicyTest {
 
         assertFalse(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 5 * min, false, 120, false))
         assertTrue(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 5 * min, false, 120, true))
-        assertTrue(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 15 * min, false, 120, true))
-        assertFalse(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 16 * min, false, 120, true))
+        assertTrue(SmsDeliveryPolicy.shouldCatchUpMissedAlarm(base, base + 120 * min, false, 120, true))
+        assertFalse(
+                SmsDeliveryPolicy.shouldCatchUpMissedAlarm(
+                        base,
+                        base + 121 * min,
+                        false,
+                        SmsSchedule.CUTOFF_NO_LIMIT,
+                        true
+                )
+        )
         assertFalse(
                 SmsDeliveryPolicy.shouldCatchUpMissedAlarm(
                         base,
@@ -565,10 +587,10 @@ class SmsDeliveryPolicyTest {
         val noService = mapOf("0400000001" to setOf(SmsDeliveryPolicy.RESULT_ERROR_NO_SERVICE))
         val genericFailure = mapOf("0400000001" to setOf(SmsDeliveryPolicy.RESULT_ERROR_GENERIC_FAILURE))
 
-        // !sendIfMissed + wasInexactAlarm is bounded to 15 min even when cutoff is NO_LIMIT.
+        // !sendIfMissed + wasInexactAlarm is bounded to 120 min even when cutoff is NO_LIMIT.
         val clampedInexact =
                 SmsDeliveryPolicy.planRetry(
-                        1, 0, noService, 0, anchor, anchor + 14 * min + 20_000L,
+                        1, 0, noService, 0, anchor, anchor + 119 * min + 20_000L,
                         sendIfMissed = false,
                         missedCutoffMinutes = SmsSchedule.CUTOFF_NO_LIMIT,
                         wasInexactAlarm = true
@@ -577,14 +599,14 @@ class SmsDeliveryPolicyTest {
         assertEquals(
                 RetryDecision.GiveUp,
                 SmsDeliveryPolicy.planRetry(
-                        1, 0, noService, 0, anchor, anchor + 15 * min - 10_000L,
+                        1, 0, noService, 0, anchor, anchor + 120 * min - 10_000L,
                         sendIfMissed = false,
                         missedCutoffMinutes = SmsSchedule.CUTOFF_NO_LIMIT,
                         wasInexactAlarm = true
                 )
         )
 
-        // Smaller finite cutoff still wins over 15 min inexact tolerance.
+        // Smaller finite cutoff still wins over 120 min inexact tolerance.
         val smallerCutoff =
                 SmsDeliveryPolicy.planRetry(
                         1, 0, noService, 0, anchor, anchor + 9 * min + 30_000L,
@@ -640,5 +662,189 @@ class SmsDeliveryPolicyTest {
                         nextOccurrenceMillis = nextDaily
                 )
         )
+    }
+
+    @Test
+    fun directBackstopDelayAndCancellationCoverAllOutcomes() {
+        assertEquals(90_000L, SmsDeliveryPolicy.DIRECT_BACKSTOP_DELAY_MS)
+        assertTrue(
+                SmsDeliveryPolicy.DIRECT_BACKSTOP_DELAY_MS >
+                        SmsDeliveryPolicy.DIRECT_SEND_WAKE_LOCK_TIMEOUT_MS
+        )
+        assertFalse(SmsDeliveryPolicy.shouldCancelDirectBackstop(SendRunOutcome.RETRY_SCHEDULED))
+        assertFalse(SmsDeliveryPolicy.shouldCancelDirectBackstop(SendRunOutcome.CANCELLED))
+        assertTrue(SmsDeliveryPolicy.shouldCancelDirectBackstop(SendRunOutcome.SENT))
+        assertTrue(SmsDeliveryPolicy.shouldCancelDirectBackstop(SendRunOutcome.UNCONFIRMED))
+        assertTrue(SmsDeliveryPolicy.shouldCancelDirectBackstop(SendRunOutcome.FALLBACK_NOTIFIED))
+        assertTrue(SmsDeliveryPolicy.shouldCancelDirectBackstop(SendRunOutcome.SKIPPED_LATE))
+        assertTrue(SmsDeliveryPolicy.shouldCancelDirectBackstop(SendRunOutcome.SKIPPED_GROUP_MISSING))
+        assertTrue(SmsDeliveryPolicy.shouldCancelDirectBackstop(SendRunOutcome.PERMANENT_FAILURE))
+    }
+
+    @Test
+    fun oneOffEditGuardPreventsDisablingRearmedSchedule() {
+        val scheduled = 1_000_000_000L
+        val tomorrow = scheduled + 24 * 60 * 60_000L
+        val earlier = scheduled - 60 * 60_000L
+
+        assertFalse(SmsDeliveryPolicy.isOneOffRearmedByEdit(scheduled, scheduled))
+        assertFalse(SmsDeliveryPolicy.isOneOffRearmedByEdit(scheduled, 0L))
+        assertFalse(SmsDeliveryPolicy.isOneOffRearmedByEdit(0L, tomorrow))
+        assertTrue(SmsDeliveryPolicy.isOneOffRearmedByEdit(scheduled, tomorrow))
+        assertTrue(SmsDeliveryPolicy.isOneOffRearmedByEdit(scheduled, earlier))
+
+        assertTrue(
+                SmsDeliveryPolicy.shouldDisableOneOffAfterRun(
+                        isRecurring = false,
+                        outcome = SendRunOutcome.SENT,
+                        scheduledTimeMillis = scheduled,
+                        storedAlarmTimeMillis = scheduled
+                )
+        )
+        assertTrue(
+                SmsDeliveryPolicy.shouldDisableOneOffAfterRun(
+                        isRecurring = false,
+                        outcome = SendRunOutcome.SKIPPED_LATE,
+                        scheduledTimeMillis = scheduled,
+                        storedAlarmTimeMillis = 0L
+                )
+        )
+        assertFalse(
+                SmsDeliveryPolicy.shouldDisableOneOffAfterRun(
+                        isRecurring = false,
+                        outcome = SendRunOutcome.SENT,
+                        scheduledTimeMillis = scheduled,
+                        storedAlarmTimeMillis = tomorrow
+                )
+        )
+        assertFalse(
+                SmsDeliveryPolicy.shouldDisableOneOffAfterRun(
+                        isRecurring = false,
+                        outcome = SendRunOutcome.SKIPPED_LATE,
+                        scheduledTimeMillis = scheduled,
+                        storedAlarmTimeMillis = earlier
+                )
+        )
+    }
+
+    @Test
+    fun shouldNotifyInexactLateSkipCoversAllCombinations() {
+        assertFalse(SmsDeliveryPolicy.shouldNotifyInexactLateSkip(LatenessDecision.SEND, false))
+        assertFalse(SmsDeliveryPolicy.shouldNotifyInexactLateSkip(LatenessDecision.SEND, true))
+        assertFalse(SmsDeliveryPolicy.shouldNotifyInexactLateSkip(LatenessDecision.SKIP_STRICT_LATE, false))
+        assertFalse(SmsDeliveryPolicy.shouldNotifyInexactLateSkip(LatenessDecision.SKIP_PAST_CUTOFF, false))
+        assertTrue(SmsDeliveryPolicy.shouldNotifyInexactLateSkip(LatenessDecision.SKIP_STRICT_LATE, true))
+        assertTrue(SmsDeliveryPolicy.shouldNotifyInexactLateSkip(LatenessDecision.SKIP_PAST_CUTOFF, true))
+    }
+
+    @Test
+    fun runIdTagRoundTripAndInspectExistingWorkDecisions() {
+        val tag = SmsDeliveryPolicy.runIdTag("7@1700000000000")
+        assertEquals("run_id:7@1700000000000", tag)
+        assertEquals("7@1700000000000", SmsDeliveryPolicy.parseRunIdTag(tag))
+        assertNull(SmsDeliveryPolicy.parseRunIdTag("run_id:"))
+        assertNull(SmsDeliveryPolicy.parseRunIdTag("other:123"))
+
+        assertEquals(
+                ExistingWorkDecision.PROCEED,
+                SmsDeliveryPolicy.inspectExistingWork("7@200", emptyList())
+        )
+        assertEquals(
+                ExistingWorkDecision.PROCEED,
+                SmsDeliveryPolicy.inspectExistingWork(
+                        "7@200",
+                        listOf(ActiveWorkSummary(isRunning = false, runId = "7@200"))
+                )
+        )
+        assertEquals(
+                ExistingWorkDecision.SKIP_SAME_RUN_RUNNING,
+                SmsDeliveryPolicy.inspectExistingWork(
+                        "7@200",
+                        listOf(ActiveWorkSummary(isRunning = true, runId = "7@200"))
+                )
+        )
+        assertEquals(
+                ExistingWorkDecision.NOTIFY_SUPERSEDED_AND_PROCEED,
+                SmsDeliveryPolicy.inspectExistingWork(
+                        "7@200",
+                        listOf(ActiveWorkSummary(isRunning = false, runId = "7@100"))
+                )
+        )
+        assertEquals(
+                ExistingWorkDecision.NOTIFY_SUPERSEDED_AND_PROCEED,
+                SmsDeliveryPolicy.inspectExistingWork(
+                        "7@200",
+                        listOf(ActiveWorkSummary(isRunning = true, runId = "7@100"))
+                )
+        )
+        assertEquals(
+                ExistingWorkDecision.NOTIFY_SUPERSEDED_AND_PROCEED,
+                SmsDeliveryPolicy.inspectExistingWork(
+                        "7@200",
+                        listOf(ActiveWorkSummary(isRunning = false, runId = null))
+                )
+        )
+    }
+
+    @Test
+    fun awaitBoundedHandlesSuccessTimeoutFutureCancelCallerCancelAndErrors() = runBlocking {
+        val errors = mutableListOf<String>()
+        val ok =
+                SmsDeliveryPolicy.awaitBounded(timeoutMs = 500L, onError = { msg, _ -> errors += msg }) {
+                    "done"
+                }
+        assertEquals("done", ok)
+        assertTrue(errors.isEmpty())
+
+        val timedOut =
+                SmsDeliveryPolicy.awaitBounded(timeoutMs = 30L, onError = { msg, _ -> errors += msg }) {
+                    delay(500L)
+                    "late"
+                }
+        assertNull(timedOut)
+        assertEquals(1, errors.size)
+
+        val futureCancelled =
+                SmsDeliveryPolicy.awaitBounded<String>(
+                        timeoutMs = 500L,
+                        onError = { msg, _ -> errors += msg }
+                ) {
+                    throw JavaCancellationException("operation future cancelled")
+                }
+        assertNull(futureCancelled)
+        assertEquals(2, errors.size)
+
+        val failed =
+                SmsDeliveryPolicy.awaitBounded<String>(
+                        timeoutMs = 500L,
+                        onError = { msg, _ -> errors += msg }
+                ) {
+                    throw IllegalStateException("db busy")
+                }
+        assertNull(failed)
+        assertEquals(3, errors.size)
+
+        val started = CompletableDeferred<Unit>()
+        val deferred =
+                async {
+                    try {
+                        SmsDeliveryPolicy.awaitBounded<String>(timeoutMs = 5_000L) {
+                            started.complete(Unit)
+                            delay(5_000L)
+                            "never"
+                        }
+                        fail("Expected CancellationException when caller coroutine is cancelled")
+                    } catch (e: CancellationException) {
+                        "cancelled"
+                    }
+                }
+        started.await()
+        deferred.cancel()
+        try {
+            deferred.await()
+            fail("Expected deferred to be cancelled")
+        } catch (_: CancellationException) {
+            // Expected
+        }
     }
 }

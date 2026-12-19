@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -35,6 +36,7 @@ object SmsFallbackNotifier {
     const val FAILURE_CHANNEL_ID = SendNotificationPolicy.FAILURE_CHANNEL_ID
     const val PROGRESS_CHANNEL_ID = SendNotificationPolicy.PROGRESS_CHANNEL_ID
     private const val GUIDE_REQUEST_CODE = 0x5A5001
+    private const val EXACT_ALARM_REQUEST_CODE = 0x5A5002
     private const val DEFAULT_PROGRESS_TIMEOUT_MS = 120_000L
     private const val SUMMARY_NOTIFICATION_OFFSET = 999
 
@@ -88,6 +90,20 @@ object SmsFallbackNotifier {
                                 Intent.FLAG_ACTIVITY_SINGLE_TOP
                 )
             }
+
+    fun buildOpenExactAlarmOrGuideIntent(context: Context): Intent {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val packageUri = Uri.fromParts("package", context.packageName, null)
+            val intent =
+                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+            if (intent.resolveActivity(context.packageManager) != null) {
+                return intent
+            }
+        }
+        return buildOpenPermissionGuideIntent(context)
+    }
 
     fun buildOpenReminderListIntent(
             context: Context,
@@ -556,6 +572,70 @@ object SmsFallbackNotifier {
                 .setAutoCancel(true)
                 .build()
         post(context, "skipped_${schedule.id}", SendNotificationPolicy.SKIPPED_NOTIFICATION_ID, notification)
+    }
+
+    /** Posted when an inexact alarm was deferred past the tolerance/cutoff and skipped. */
+    fun notifySkippedLateInexact(context: Context, schedule: SmsSchedule, delayMinutes: Long) {
+        createChannel(context)
+        if (!canPostNotifications(context)) return
+        val openSettings = PendingIntent.getActivity(
+                context,
+                EXACT_ALARM_REQUEST_CODE,
+                buildOpenExactAlarmOrGuideIntent(context),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title =
+                context.getString(R.string.send_skipped_inexact_title, schedule.recipientSummary())
+        val text =
+                context.getString(
+                        R.string.send_skipped_inexact_text,
+                        delayMinutes.coerceAtLeast(1L)
+                )
+        val notification = NotificationCompat.Builder(context, FAILURE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_send)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_ERROR)
+                .setContentIntent(openSettings)
+                .addAction(0, context.getString(R.string.send_skipped_inexact_action), openSettings)
+                .setAutoCancel(true)
+                .build()
+        post(
+                context,
+                SendNotificationPolicy.inexactSkipTagFor(schedule.id),
+                SendNotificationPolicy.INEXACT_SKIP_NOTIFICATION_ID,
+                notification
+        )
+    }
+
+    /** Posted when the next scheduled occurrence replaces an unfinished retry chain. */
+    fun notifySupersededRetry(context: Context, schedule: SmsSchedule, failedNames: String) {
+        createChannel(context)
+        if (!canPostNotifications(context)) return
+        val title =
+                context.getString(
+                        R.string.send_superseded_retry_title,
+                        failedNames.ifBlank { schedule.recipientSummary() }
+                )
+        val text = context.getString(R.string.send_superseded_retry_text)
+        val notification = NotificationCompat.Builder(context, FAILURE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_send)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_ERROR)
+                .setContentIntent(openMainIntent(context))
+                .setAutoCancel(true)
+                .build()
+        post(
+                context,
+                SendNotificationPolicy.supersededRetryTagFor(schedule.id),
+                SendNotificationPolicy.SUPERSEDED_RETRY_NOTIFICATION_ID,
+                notification
+        )
     }
 
     private fun post(context: Context, tag: String, id: Int, notification: android.app.Notification): Boolean =

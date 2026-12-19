@@ -154,6 +154,7 @@ class SmsScheduleRepository(private val context: Context) {
                     }
                     RescheduleAction.DISABLE_ONE_OFF -> {
                         smsScheduleDao.updateEnabled(schedule.id, false)
+                        smsScheduleManager.cancelAlarm(schedule.id)
                         smsScheduleManager.clearStoredAlarm(schedule.id)
                         Log.d(
                                 "SmsScheduleRepository",

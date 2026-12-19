@@ -139,6 +139,11 @@
     <string name="send_unavailable_text">No SMS service is available (for example, a Wi-Fi-only tablet or no active SIM).</string>
     <string name="send_pick_default_sim_title">Pick a default SIM for SMS</string>
     <string name="send_pick_default_sim_text">Your phone is set to \"Ask every time\" for SMS. Pick a default SIM in Settings › SIMs › SMS, or allow fallback in Setup health.</string>
+    <string name="send_skipped_inexact_title">Message to %1$s wasn\'t sent</string>
+    <string name="send_skipped_inexact_text">Android delayed it by %1$d min. Allow \'Alarms &amp; reminders\' for on-time sending.</string>
+    <string name="send_skipped_inexact_action">Alarms &amp; reminders</string>
+    <string name="send_superseded_retry_title">Earlier message to %1$s couldn\'t be sent</string>
+    <string name="send_superseded_retry_text">Retries stopped when the next scheduled message started. Check your signal and resend if needed.</string>
     <plurals name="send_invalid_numbers_title">
         <item quantity="one">Couldn\'t send to 1 invalid number</item>
         <item quantity="other">Couldn\'t send to %1$d invalid numbers</item>

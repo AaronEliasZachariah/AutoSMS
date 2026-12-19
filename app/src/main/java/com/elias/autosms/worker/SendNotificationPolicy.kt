@@ -59,6 +59,8 @@ object SendNotificationPolicy {
     const val PROGRESS_NOTIFICATION_ID = 1002
     const val SKIPPED_NOTIFICATION_ID = 1003
     const val INVALID_NUMBERS_NOTIFICATION_ID = 1004
+    const val INEXACT_SKIP_NOTIFICATION_ID = 1005
+    const val SUPERSEDED_RETRY_NOTIFICATION_ID = 1006
 
     /** Cap individual reminder-mode notifications below Android's 25/package limit. */
     const val MAX_INDIVIDUAL_DUE_NOTIFICATIONS = 20
@@ -68,6 +70,10 @@ object SendNotificationPolicy {
     fun sentTagFor(scheduleId: Long): String = "sent_$scheduleId"
 
     fun progressTagFor(scheduleId: Long): String = "progress_$scheduleId"
+
+    fun inexactSkipTagFor(scheduleId: Long): String = "inexact_skip_$scheduleId"
+
+    fun supersededRetryTagFor(scheduleId: Long): String = "superseded_$scheduleId"
 
     fun dueGroupKeyFor(scheduleId: Long): String = "due_group_$scheduleId"
 
