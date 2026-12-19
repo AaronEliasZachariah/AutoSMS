@@ -32,6 +32,7 @@ import com.elias.autosms.utils.OemGuideStrings
 import com.elias.autosms.utils.OemPermissionGuide
 import com.elias.autosms.utils.PermissionHealth
 import com.elias.autosms.utils.ReviewPrompter
+import com.elias.autosms.utils.SmsScheduleManager
 import com.elias.autosms.utils.SettingsIntents
 import com.elias.autosms.utils.SmsPermission
 import com.elias.autosms.viewmodel.MainViewModel
@@ -139,6 +140,20 @@ class MainActivity : AppCompatActivity() {
         handleReminderIntent(intent)
     }
 
+    // The time-zone broadcast can arrive before BootReceiver has stored the new
+    // alarm. Refresh again after the actual alarm changes, coalescing a batch.
+    private val refreshCards = Runnable { viewModel.updateSortedList() }
+    private val alarmChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key.startsWith("alarm_") || key.startsWith("confirmed_")) {
+            binding.root.removeCallbacks(refreshCards)
+            binding.root.postDelayed(refreshCards, 100L)
+        }
+    }
+    private val clockFormatChanged = object : android.database.ContentObserver(
+            android.os.Handler(android.os.Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = viewModel.updateSortedList()
+    }
+
     private val clockChanged = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
             viewModel.updateSortedList()
@@ -147,6 +162,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        getSharedPreferences(SmsScheduleManager.ALARM_PREFS, MODE_PRIVATE)
+                .registerOnSharedPreferenceChangeListener(alarmChanged)
+        contentResolver.registerContentObserver(
+                android.provider.Settings.System.getUriFor(android.provider.Settings.System.TIME_12_24),
+                false, clockFormatChanged)
         ContextCompat.registerReceiver(this, clockChanged, android.content.IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
@@ -167,6 +187,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        getSharedPreferences(SmsScheduleManager.ALARM_PREFS, MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(alarmChanged)
+        binding.root.removeCallbacks(refreshCards)
+        contentResolver.unregisterContentObserver(clockFormatChanged)
         unregisterReceiver(clockChanged)
         super.onStop()
         // Dismissible only for the current visit: bring the banner back on next return/launch.

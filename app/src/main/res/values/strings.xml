@@ -398,4 +398,5 @@
         <item quantity="one">Sending to %1$d people (about %2$d minute)</item>
         <item quantity="other">Sending to %1$d people (about %2$d minutes)</item>
     </plurals>
+    <string name="send_skipped_zone">The scheduled time has passed in your new time zone. Choose a new time to send this text.</string>
 </resources>

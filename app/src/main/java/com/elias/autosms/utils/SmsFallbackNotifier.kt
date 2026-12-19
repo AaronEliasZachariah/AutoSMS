@@ -565,6 +565,18 @@ object SmsFallbackNotifier {
         val text = context.getString(
                 if (deleted) R.string.group_skipped_deleted_text else R.string.group_skipped_empty_text
         )
+        notifySkipped(context, schedule, title, text)
+    }
+
+    fun notifyZoneSkip(context: Context, schedule: SmsSchedule) {
+        createChannel(context)
+        if (!canPostNotifications(context)) return
+        notifySkipped(context, schedule,
+                context.getString(R.string.send_skipped_inexact_title, schedule.recipientSummary()),
+                context.getString(R.string.send_skipped_zone))
+    }
+
+    private fun notifySkipped(context: Context, schedule: SmsSchedule, title: String, text: String) {
         val open = openMainIntent(context)
         val notification = NotificationCompat.Builder(context, FAILURE_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_send)

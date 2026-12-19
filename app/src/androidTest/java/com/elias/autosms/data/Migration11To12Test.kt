@@ -35,6 +35,22 @@ class Migration11To12Test {
     )
 
     @Test
+    fun migrate12To13_preservesLocalDayAndFlags() {
+        helper.createDatabase(dbName, 12).use { db ->
+            db.insertV11(1, "Local", "123", "Test", 6, 30, recurring = true, notify = true)
+        }
+        val migration = SmsScheduleDatabase.ALL_MIGRATIONS.single { it.startVersion == 12 }
+        helper.runMigrationsAndValidate(dbName, 13, true, migration).use { db ->
+            db.query("SELECT startDay, notifyOnSend, isRecurring FROM sms_schedules").use { row ->
+                assertTrue(row.moveToFirst())
+                assertEquals(SmsSchedule.wallDay(1_700_000_000_001L), row.getInt(0))
+                assertEquals(1, row.getInt(1))
+                assertEquals(1, row.getInt(2))
+            }
+        }
+    }
+
+    @Test
     fun migrate11To12_keepsSchedulesAndAddsGroupTables() {
         helper.createDatabase(dbName, 11).use { db ->
             db.insertV11(1, "Mum", "5551234", "Happy birthday!", 9, 30, recurring = true, notify = true)

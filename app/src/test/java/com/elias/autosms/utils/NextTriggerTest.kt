@@ -35,6 +35,19 @@ class NextTriggerTest {
 
     private fun next(s: SmsSchedule, now: Long) = fmt(SmsScheduleManager.nextTriggerAt(s, now))
 
+    @Test fun oneOffMovingWestKeepsTheActualArmedDateAndSeconds() {
+        val stored = at(2026, 12, 20, 0, 1) + 28_123
+        TimeZone.setDefault(TimeZone.getTimeZone("Australia/Perth"))
+        assertEquals(at(2026, 12, 20, 0, 1) + 28_123,
+                SmsScheduleManager.moveOneOff(stored, "Australia/Melbourne", at(2026, 12, 19, 21)))
+    }
+
+    @Test fun oneOffAlreadyPastAfterFlyingEastDoesNotRollIntoTomorrow() {
+        val stored = at(2026, 12, 20, 6)
+        TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Auckland"))
+        assertEquals(null, SmsScheduleManager.moveOneOff(stored, "Australia/Melbourne", at(2026, 12, 20, 7)))
+    }
+
     @Test fun yearlyFeb29_commonYearsFallBackTo28_leapYearsReturnTo29() {
         val s = sched(SmsSchedule.FREQUENCY_YEARLY, at(2028, 2, 29))
         assertEquals("2028-02-29 09:00", next(s, at(2028, 2, 1)))

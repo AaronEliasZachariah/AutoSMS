@@ -116,15 +116,26 @@ class SmsScheduleRepository(private val context: Context) {
                 val storedAlarmTime = smsScheduleManager.getStoredAlarmTime(schedule.id)
                 // A different time zone invalidates the old absolute deadline.
                 // Recompute from local fields; never catch up an old-zone slot.
-                if (smsScheduleManager.zoneChanged(schedule.id)) {
-                    smsScheduleManager.cancelAlarm(schedule.id)
-                    smsScheduleManager.clearStoredAlarm(schedule.id)
-                    smsScheduleManager.scheduleRepeatingWork(schedule, allowCatchUp = true)
-                    return@forEach
-                }
                 val firedAlarmTime = smsScheduleManager.getFiredAlarmTime(schedule.id)
                 val hasPendingWork = smsScheduleManager.hasPendingWork(schedule.id)
                 val isInFlight = AlarmReceiver.isInFlight(schedule.id)
+                val oldZone = smsScheduleManager.storedZone(schedule.id)
+                if (oldZone != null && oldZone != java.util.TimeZone.getDefault().id && storedAlarmTime > 0) {
+                    if (isInFlight || (!schedule.isRecurring && hasPendingWork)) return@forEach
+                    val moved = if (schedule.isRecurring) null
+                            else SmsScheduleManager.moveOneOff(storedAlarmTime, oldZone, now)
+                    smsScheduleManager.cancelAlarm(schedule.id)
+                    smsScheduleManager.clearStoredAlarm(schedule.id)
+                    if (!schedule.isRecurring && (moved == null || firedAlarmTime == storedAlarmTime)) {
+                        smsScheduleDao.updateEnabled(schedule.id, false)
+                        if (firedAlarmTime != storedAlarmTime) {
+                            com.elias.autosms.utils.SmsFallbackNotifier.notifyZoneSkip(context, schedule)
+                        }
+                    } else {
+                        smsScheduleManager.scheduleRepeatingWork(schedule, allowCatchUp = true, firstTrigger = moved)
+                    }
+                    return@forEach
+                }
                 val wasInexact =
                         smsScheduleManager.wasStoredAlarmInexact(schedule.id) ||
                                 !smsScheduleManager.canScheduleExact()

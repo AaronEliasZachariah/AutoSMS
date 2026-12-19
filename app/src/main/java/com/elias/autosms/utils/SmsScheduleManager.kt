@@ -18,7 +18,7 @@ import java.util.Locale
 class SmsScheduleManager(private val context: Context) {
 
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    private val alarmPrefs = context.getSharedPreferences("sms_alarm_times", Context.MODE_PRIVATE)
+    private val alarmPrefs = context.getSharedPreferences(ALARM_PREFS, Context.MODE_PRIVATE)
 
     /**
      * Schedules the next send using setAlarmClock().
@@ -210,8 +210,7 @@ class SmsScheduleManager(private val context: Context) {
         return alarmPrefs.getLong("alarm_$scheduleId", 0)
     }
 
-    fun zoneChanged(id: Long): Boolean =
-            alarmPrefs.getString("zone_$id", null)?.let { it != java.util.TimeZone.getDefault().id } == true
+    fun storedZone(id: Long): String? = alarmPrefs.getString("zone_$id", null)
 
     fun wasStoredAlarmInexact(scheduleId: Long): Boolean {
         return alarmPrefs.getBoolean("alarm_inexact_$scheduleId", false)
@@ -272,6 +271,23 @@ class SmsScheduleManager(private val context: Context) {
     }
 
     companion object {
+        const val ALARM_PREFS = "sms_alarm_times"
+
+        // Use the actual armed date (which may be tomorrow) and preserve
+        // sub-minute precision for a test scheduled one minute from now.
+        fun moveOneOff(stored: Long, oldZone: String, now: Long): Long? {
+            val old = Calendar.getInstance(java.util.TimeZone.getTimeZone(oldZone)).apply {
+                timeInMillis = stored
+            }
+            val local = Calendar.getInstance().apply {
+                clear()
+                set(old.get(Calendar.YEAR), old.get(Calendar.MONTH), old.get(Calendar.DAY_OF_MONTH),
+                        old.get(Calendar.HOUR_OF_DAY), old.get(Calendar.MINUTE), old.get(Calendar.SECOND))
+                set(Calendar.MILLISECOND, old.get(Calendar.MILLISECOND))
+            }
+            return local.timeInMillis.takeIf { it > now }
+        }
+
         fun isHourlySchedule(schedule: SmsSchedule): Boolean =
                 schedule.isRecurring &&
                         (schedule.frequency == SmsSchedule.FREQUENCY_HOURLY ||
