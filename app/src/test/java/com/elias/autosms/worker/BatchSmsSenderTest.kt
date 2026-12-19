@@ -109,7 +109,7 @@ class BatchSmsSenderTest {
     }
 
     @Test
-    fun multipartFailureOnOnePartMarksRecipientFailed() = runBlocking {
+    fun multipartSuccessAndFailureIsNotRetried() = runBlocking {
         val progress = linkedMapOf<String, Boolean>()
         val result = BatchSmsSender.sendBatch(
                 pending = listOf(r0),
@@ -125,12 +125,13 @@ class BatchSmsSenderTest {
         )
 
         assertTrue(result.sent.isEmpty())
-        assertEquals(listOf(r0), result.failed)
-        assertEquals(false, progress[r0.number])
+        assertTrue(result.failed.isEmpty())
+        assertEquals(listOf(r0), result.timedOut)
+        assertEquals(true, progress[r0.number])
     }
 
     @Test
-    fun multipartErrorWithMissingSecondPartStillDetectedAsFailed() = runBlocking {
+    fun multipartErrorWithMissingSecondPartIsNotRetried() = runBlocking {
         val progress = linkedMapOf<String, Boolean>()
         val result = BatchSmsSender.sendBatch(
                 pending = listOf(r0),
@@ -145,9 +146,9 @@ class BatchSmsSenderTest {
         )
 
         assertTrue(result.sent.isEmpty())
-        assertEquals(listOf(r0), result.failed)
-        assertTrue(result.timedOut.isEmpty())
-        assertEquals(false, progress[r0.number])
+        assertTrue(result.failed.isEmpty())
+        assertEquals(listOf(r0), result.timedOut)
+        assertEquals(true, progress[r0.number])
     }
 
     @Test
@@ -355,12 +356,11 @@ class BatchSmsSenderTest {
         )
 
         assertEquals(listOf(r0), result.sent)
-        assertEquals(listOf(r1, r2), result.failed)
-        assertEquals(listOf(r3), result.timedOut)
+        assertEquals(listOf(r1), result.failed)
+        assertEquals(listOf(r2, r3), result.timedOut)
         assertEquals(
                 mapOf(
-                        r1.number to setOf(SmsDeliveryPolicy.RESULT_ERROR_NO_SERVICE),
-                        r2.number to setOf(SmsDeliveryPolicy.RESULT_ERROR_RADIO_OFF)
+                        r1.number to setOf(SmsDeliveryPolicy.RESULT_ERROR_NO_SERVICE)
                 ),
                 result.failureCodes
         )

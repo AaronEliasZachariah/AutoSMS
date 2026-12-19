@@ -372,10 +372,11 @@ object SmsSendRunner {
                             pending = chunk,
                             messageFor = { r -> schedule.messageFor(r.name) },
                             markSent = { number, sent ->
-                                markSent(appContext, scheduleId, sendRunId, countryIso, number, sent)
+                                if (!sent) markSent(appContext, scheduleId, sendRunId, countryIso, number, false)
                             },
                             sendToRadio = { recipientIndex, recipient, message, onPartResult ->
                                 dispatchToRadio(
+                                        scheduleId, countryIso,
                                         appContext,
                                         smsManager,
                                         sendRunId,
@@ -410,6 +411,9 @@ object SmsSendRunner {
                             acquireRateLimit = { parts -> SmsRateLimiter.acquire(appContext, parts) }
                     )
 
+            batchResult.sent.forEach {
+                markSent(appContext, scheduleId, sendRunId, countryIso, it.number, true)
+            }
             val failed = batchResult.failed
             val unsent = batchResult.unsent
             val unconfirmed = batchResult.timedOut
@@ -808,21 +812,18 @@ object SmsSendRunner {
             sendRunId: String,
             countryIso: String?,
             number: String,
-            sent: Boolean
+            sent: Boolean,
+            uncertain: Boolean = false
     ) {
         val key = SendProgressCodec.recipientKey(number, countryIso)
         val current = loadProgress(context, scheduleId, sendRunId, countryIso).toMutableSet()
         if (sent) current += key else current -= key
-        // commit(): must be on disk before we move on, or a kill could cause a re-send.
-        progressPrefs(context).edit(commit = true) {
-            putString(progressKey(scheduleId), SendProgressCodec.encode(sendRunId, current))
-            if (!sent) {
-                val unconfirmed = loadUnconfirmed(context, scheduleId, sendRunId, countryIso).toMutableSet()
-                if (unconfirmed.remove(key)) {
-                    putString(unconfirmedKey(scheduleId), SendProgressCodec.encode(sendRunId, unconfirmed))
-                }
-            }
-        }
+        val uncertainKeys = loadUnconfirmed(context, scheduleId, sendRunId, countryIso).toMutableSet()
+        if (uncertain) uncertainKeys += key else uncertainKeys -= key
+        check(progressPrefs(context).edit()
+                .putString(progressKey(scheduleId), SendProgressCodec.encode(sendRunId, current))
+                .putString(unconfirmedKey(scheduleId), SendProgressCodec.encode(sendRunId, uncertainKeys))
+                .commit()) { "Could not persist SMS progress" }
     }
 
     private fun recordUnconfirmed(
@@ -873,6 +874,8 @@ object SmsSendRunner {
      * @return the number of message parts handed to the radio.
      */
     private fun dispatchToRadio(
+            scheduleId: Long,
+            countryIso: String?,
             context: Context,
             smsManager: SmsManager,
             sendRunId: String,
@@ -906,10 +909,18 @@ object SmsSendRunner {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         }
-        if (parts.size <= 1) {
-            smsManager.sendTextMessage(destination, null, message, sentIntents[0], null)
-        } else {
-            smsManager.sendMultipartTextMessage(destination, null, parts, sentIntents, null)
+        // Reserve durably before crossing the non-transactional telephony boundary.
+        // If killed here a backstop reports uncertainty instead of duplicating an SMS.
+        markSent(context, scheduleId, sendRunId, countryIso, r.number, true, uncertain = true)
+        try {
+            if (parts.size <= 1) {
+                smsManager.sendTextMessage(destination, null, message, sentIntents[0], null)
+            } else {
+                smsManager.sendMultipartTextMessage(destination, null, parts, sentIntents, null)
+            }
+        } catch (e: Exception) {
+            markSent(context, scheduleId, sendRunId, countryIso, r.number, false)
+            throw e
         }
         return partCount
     }

@@ -48,7 +48,13 @@ class SmsScheduleRepository(private val context: Context) {
             val id = smsScheduleDao.insert(normalized.copy(startDay = SmsSchedule.wallDay(normalized.startDate)))
             val newSchedule = normalized.copy(id = id)
             if (newSchedule.isEnabled) {
-                smsScheduleManager.scheduleRepeatingWork(newSchedule, firstTrigger = firstTrigger)
+                try {
+                    smsScheduleManager.scheduleRepeatingWork(newSchedule, firstTrigger = firstTrigger)
+                } catch (e: Exception) {
+                    // A failed Save must not leave an enabled duplicate when retried.
+                    smsScheduleDao.deleteById(id)
+                    throw e
+                }
             }
             id
         }

@@ -118,7 +118,7 @@ class SmsScheduleManager(private val context: Context) {
             usedInexact = true
         }
 
-        alarmPrefs
+        val persisted = alarmPrefs
                 .edit()
                 .putString("zone_${schedule.id}", java.util.TimeZone.getDefault().id)
                 .putLong("alarm_${schedule.id}", triggerAtMillis)
@@ -126,6 +126,10 @@ class SmsScheduleManager(private val context: Context) {
                 // A process can exit immediately after setAlarmClock. The receiver
                 // validates this slot before dispatch, so persist it synchronously.
                 .commit()
+        if (!persisted) {
+            cancelAlarm(schedule.id)
+            throw java.io.IOException("Could not persist alarm")
+        }
 
         Log.d(
                 "SmsScheduleManager",

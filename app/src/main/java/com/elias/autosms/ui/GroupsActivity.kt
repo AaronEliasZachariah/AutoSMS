@@ -101,10 +101,10 @@ class GroupsActivity : AppCompatActivity() {
         }
     }
 
-    override fun onSaveInstanceState(out: Bundle) {
-        super.onSaveInstanceState(out)
-        out.putBundle("editor", draftState?.invoke())
-        out.putLong("createdId", createdId)
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBundle("editor", draftState?.invoke())
+        outState.putLong("createdId", createdId)
     }
 
     override fun onDestroy() {
@@ -352,12 +352,9 @@ class GroupsActivity : AppCompatActivity() {
         sheet.setCancelable(false)
         sheet.setCanceledOnTouchOutside(false)
         sheet.behavior.isDraggable = false
-        sheet.setOnKeyListener { _, key, event ->
-            if (key != android.view.KeyEvent.KEYCODE_BACK) false else {
-                if (event.action == android.view.KeyEvent.ACTION_UP) closeEditor()
-                true
-            }
-        }
+        sheet.onBackPressedDispatcher.addCallback(object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = closeEditor()
+        })
         d.buttonSheetCancel.setOnClickListener { closeEditor() }
         d.buttonSheetSave.setOnClickListener {
             val name = d.editSheetGroupName.text?.toString().orEmpty().trim()

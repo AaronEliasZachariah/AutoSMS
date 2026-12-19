@@ -3,6 +3,8 @@ package com.elias.autosms.worker
 import com.elias.autosms.data.Recipient
 import java.util.ArrayDeque
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -219,6 +221,7 @@ object BatchSmsSender {
                     }
                 }
 
+                coroutineContext.ensureActive()
                 val tracker = Tracker(index, recipient)
                 synchronized(lock) { trackers += tracker }
                 attemptedIndices += index
@@ -286,6 +289,12 @@ object BatchSmsSender {
                 }
                 val hasError = snapshot.values.any { it != RESULT_OK }
                 when {
+                    // A partial multipart result is ambiguous. Never resend a part
+                    // already accepted by the carrier, or one with no callback.
+                    hasError && (snapshot.size < expected || RESULT_OK in snapshot.values) -> {
+                        timedOut += tracker.recipient
+                        onLog("Recipient[${tracker.index}] mixed or incomplete part results; not retrying")
+                    }
                     hasError -> {
                         val errorCodes = snapshot.values.filter { it != RESULT_OK }.toSet()
                         if (errorCodes.isNotEmpty()) {
