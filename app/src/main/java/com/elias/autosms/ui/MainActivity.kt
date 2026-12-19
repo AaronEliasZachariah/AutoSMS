@@ -13,8 +13,8 @@ import android.widget.RadioGroup
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
@@ -136,10 +136,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean =
             when (item.itemId) {
-                R.id.action_groups -> {
-                    startActivity(GroupsActivity.intent(this))
-                    true
-                }
                 R.id.action_rate -> {
                     ReviewPrompter.openStoreListing(this)
                     true
@@ -366,7 +362,7 @@ class MainActivity : AppCompatActivity() {
 
     // Show confirmation dialog before deleting a schedule
     private fun showDeleteConfirmation(scheduleId: Long, contactName: String) {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.delete_schedule)
                 .setMessage(getString(R.string.delete_schedule_confirm, contactName))
                 .setPositiveButton(R.string.delete_button) { _, _ ->

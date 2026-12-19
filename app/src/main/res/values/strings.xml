@@ -186,16 +186,22 @@
     <!-- Add/Edit: send to -->
     <string name="send_to_label">Send to</string>
     <string name="send_to_people">People</string>
-    <string name="send_to_group">Group</string>
+    <string name="send_to_group">Choose group</string>
     <string name="group_pick_hint">Saved group</string>
+    <string name="group_pick_title">Choose a group</string>
     <string name="group_pick_none">Choose a group</string>
     <string name="group_pick_required">Please choose a group</string>
+    <string name="group_create">Create group</string>
+    <string name="group_edit">Edit group</string>
     <string name="group_info_members">%1$d people. Each gets their own text, and the list is checked when the message sends.</string>
     <string name="group_info_one">1 person. They get their own text, and the list is checked when the message sends.</string>
     <string name="group_info_empty">No people in this group yet. Nothing will be sent until you add some.</string>
-    <string name="group_info_missing">The saved group no longer exists. Choose another group.</string>
-    <string name="group_info_no_groups">You have no groups yet.</string>
+    <string name="group_info_missing">The saved group no longer exists. Choose another group or create one.</string>
+    <string name="group_info_no_groups">No groups yet. Create one to message several people at once.</string>
     <string name="group_manage">Manage groups</string>
+    <string name="group_members_short_empty">No one added yet. Add from contacts or by number above.</string>
+    <string name="group_editor_create_title">Create group</string>
+    <string name="group_editor_edit_title">Edit group</string>
 
     <!-- Merge tag -->
     <string name="merge_tag_helper">Tip: type {name} to insert each person\'s first name.</string>

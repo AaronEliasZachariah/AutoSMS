@@ -13,19 +13,18 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.Espresso.openActionBarOverflowOrOptionsMenu
-import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
-import androidx.test.espresso.matcher.RootMatchers.isPlatformPopup
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isEnabled
 import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
+import org.hamcrest.Matchers.not
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -50,8 +49,9 @@ import java.util.Calendar
 import com.google.android.material.R as MR
 
 /**
- * Walks the Groups feature end to end on a real UI: Groups -> new group -> two members by
- * number -> group schedule ("Hi {name}", ~1 min ahead) -> list shows the group chip ->
+ * Walks the inline Groups feature end to end on a real UI: Main -> Add schedule -> verify
+ * "Choose group" is disabled with no groups -> "Create group" sheet -> add two members ->
+ * save -> group auto-selected -> save schedule -> list shows the group chip -> open Edit ->
  * delete group -> group list empty. Pauses between steps keep a recorded video watchable.
  */
 @RunWith(AndroidJUnit4::class)
@@ -130,44 +130,36 @@ class GroupsWalkthroughTest {
         pause()
         dismissStartupPrompts()
 
-        // Open Groups.
-        openGroups()
-        pause()
-
-        // Create group.
-        onView(withId(R.id.fabAddGroup)).perform(click())
-        pause()
-        onView(withId(R.id.editGroupName)).inRoot(isDialog()).perform(replaceText(groupName), closeSoftKeyboard())
-        pause()
-        onView(withText(R.string.group_save)).inRoot(isDialog()).perform(click())
-        pause()
-
-        // Group detail opens: add two people by number.
-        eventually { onView(withId(R.id.buttonAddNumber)).check(matches(isDisplayed())) }
-        for (number in listOf("5554", "5556")) {
-            onView(withId(R.id.buttonAddNumber)).perform(click())
-            pause()
-            onView(withId(R.id.editMemberNumber)).inRoot(isDialog()).perform(replaceText(number), closeSoftKeyboard())
-            pause()
-            onView(withText(R.string.group_member_add)).inRoot(isDialog()).perform(click())
-            pause()
-            // The row's number line holds the same text but is GONE when there is no name.
-            eventually { onView(allOf(withId(R.id.textMemberName), withText(number))).check(matches(isDisplayed())) }
-        }
-        pause()
-
-        // Back to Groups, then Main.
-        pressBack(); pause()
-        eventually { onView(withText(groupName)).check(matches(isDisplayed())) }
-        pressBack(); pause()
-
-        // New schedule -> send to group.
+        // New schedule -> verify "Choose group" is disabled when no groups exist.
         eventually { onView(withId(R.id.fabAdd)).check(matches(isDisplayed())) }
         onView(withId(R.id.fabAdd)).perform(click())
         pause()
-        scrollAndClick(R.id.buttonSendGroup)
+        eventually { onView(withId(R.id.buttonCreateFirstGroup)).check(matches(isDisplayed())) }
+        onView(withId(R.id.buttonSendGroup)).check(matches(not(isEnabled())))
         pause()
-        pickGroup()
+
+        // Create group inline via the bottom sheet.
+        scrollAndClick(R.id.buttonCreateFirstGroup)
+        pause()
+        onView(withId(R.id.editSheetGroupName)).inRoot(isDialog()).perform(replaceText(groupName), closeSoftKeyboard())
+        pause()
+
+        // Add two people by number inside the sheet.
+        for (number in listOf("5554", "5556")) {
+            onView(withId(R.id.buttonSheetAddNumber)).inRoot(isDialog()).perform(click())
+            pause()
+            onView(withId(R.id.editInlineMemberNumber)).inRoot(isDialog()).perform(replaceText(number), closeSoftKeyboard())
+            pause()
+            onView(withId(R.id.buttonInlineAdd)).inRoot(isDialog()).perform(click())
+            pause()
+            eventually { onView(allOf(withId(R.id.textMemberName), withText(number))).inRoot(isDialog()).check(matches(isDisplayed())) }
+        }
+        onView(withId(R.id.buttonSheetSave)).inRoot(isDialog()).perform(click())
+        pause()
+
+        // Group is auto-selected and "Choose group" is now enabled.
+        eventually { onView(withId(R.id.textSelectedGroupName)).check(matches(withText(groupName))) }
+        onView(withId(R.id.buttonSendGroup)).check(matches(isEnabled()))
         pause()
 
         bringIntoView(R.id.editTextMessage)
@@ -186,22 +178,22 @@ class GroupsWalkthroughTest {
         onView(withText(message)).check(matches(isDisplayed()))
         pause()
 
-        // Delete the group from the Groups screen.
-        openGroups()
+        // Open the schedule editor and delete the group inline.
+        onView(withId(R.id.buttonEdit)).perform(click())
         pause()
-        eventually { onView(withId(R.id.buttonDelete)).check(matches(isDisplayed())) }
-        onView(withId(R.id.buttonDelete)).perform(click())
+        scrollAndClick(R.id.buttonEditGroup)
+        pause()
+        eventually { onView(withId(R.id.buttonSheetDelete)).inRoot(isDialog()).check(matches(isDisplayed())) }
+        onView(withId(R.id.buttonSheetDelete)).inRoot(isDialog()).perform(click())
         pause()
         eventually { onView(withText(R.string.delete_button)).inRoot(isDialog()).check(matches(isDisplayed())) }
         onView(withText(R.string.delete_button)).inRoot(isDialog()).perform(click())
 
-        // "Group deleted" toast: best effort only. Toasts are system windows on API 30+ and
-        // not reliably visible to Espresso or UiAutomator, so the hard checks are the empty
-        // list and the database.
         val toastSeen = device.wait(Until.hasObject(By.text("Group deleted")), 3000) == true
         Log.i(TAG, "'Group deleted' toast seen: $toastSeen")
         pause()
-        eventually { onView(withId(R.id.emptyView)).check(matches(isDisplayed())) }
+        eventually { onView(withId(R.id.buttonCreateFirstGroup)).check(matches(isDisplayed())) }
+        onView(withId(R.id.buttonSendGroup)).check(matches(not(isEnabled())))
         val left = runBlocking {
             SmsScheduleDatabase.getDatabase(instrumentation.targetContext).groupDao().getGroupsWithCount()
         }
@@ -216,41 +208,6 @@ class GroupsWalkthroughTest {
         }
         // With SEND_SMS pre-granted the disclosure is skipped; pass it if it shows anyway.
         if (attempt { onView(withText(R.string.disclosure_continue)).perform(scrollTo(), click()) }) pause()
-    }
-
-    /** The Groups action sits in the toolbar when there's room, otherwise in the overflow. */
-    private fun openGroups() {
-        eventually(5000) {
-            if (!attempt { onView(withId(R.id.action_groups)).perform(click()) }) {
-                openActionBarOverflowOrOptionsMenu(instrumentation.targetContext)
-                onView(withText(R.string.groups_menu)).perform(click())
-            }
-        }
-    }
-
-    /** Opens the group dropdown and picks [groupName]; groups load async in onResume. */
-    private fun pickGroup() {
-        eventually {
-            scrollAndClick(R.id.autoCompleteGroup)
-            pause()
-            try {
-                onView(withText(groupName)).inRoot(isPlatformPopup()).perform(click())
-            } catch (t: Throwable) {
-                // Close an empty/unloaded popup before retrying (no back press: it would leave the screen).
-                val a = resumedActivity()
-                instrumentation.runOnMainSync {
-                    a?.findViewById<android.widget.AutoCompleteTextView>(R.id.autoCompleteGroup)?.dismissDropDown()
-                }
-                throw t
-            }
-        }
-        eventually { onView(withId(R.id.autoCompleteGroup)).check(matches(withText(groupName))) }
-        // Make sure the dropdown popup is gone so it can't cover/steal later clicks.
-        val a = resumedActivity()
-        instrumentation.runOnMainSync {
-            a?.findViewById<android.widget.AutoCompleteTextView>(R.id.autoCompleteGroup)?.dismissDropDown()
-        }
-        instrumentation.waitForIdleSync()
     }
 
     /**
