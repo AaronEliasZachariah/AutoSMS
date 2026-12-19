@@ -229,14 +229,17 @@
     <string name="review_card_rate">Rate AutoSMS</string>
     <string name="review_card_feedback">Send feedback</string>
     <string name="review_card_not_now">Not now</string>
+    <string name="menu_setup_health">Setup health</string>
     <string name="menu_rate">Rate AutoSMS</string>
     <string name="menu_feedback">Send feedback</string>
     <string name="no_email_app">No email app found. You can write to %1$s</string>
     <string name="no_app_to_open_link">No app found to open the Play Store</string>
 
-    <!-- Texting off banner -->
+    <!-- Texting off / critical issue banner -->
     <string name="sms_off_banner_title">Texting is off</string>
     <string name="sms_off_banner_body">Texting is off, scheduled messages can\'t send.</string>
+    <string name="exact_alarms_banner_title">Exact alarms are off</string>
+    <string name="exact_alarms_banner_body">Messages may send late until Alarms &amp; reminders is allowed.</string>
     <string name="sms_off_banner_fix">Fix it</string>
     <string name="dismiss">Dismiss</string>
 
@@ -261,14 +264,36 @@
     <string name="perm_guide_settings_unavailable">Couldn\'t open Settings automatically. Open Settings › Apps › AutoSMS › Permissions › SMS.</string>
     <string name="perm_guide_success_title">Texting is on ✓</string>
     <string name="perm_guide_success_body">Scheduled messages will send automatically from your phone.</string>
-    <string name="perm_guide_extras_title">Optional: keep messages on time</string>
+    <string name="perm_guide_extras_title">Setup health</string>
+    <string name="perm_guide_status_on">On</string>
+    <string name="perm_guide_status_off">Off</string>
+    <string name="perm_guide_status_unrestricted">Unrestricted</string>
+    <string name="perm_guide_extra_sms_title">SMS permission</string>
+    <string name="perm_guide_extra_sms_desc">Sends your scheduled texts automatically</string>
     <string name="perm_guide_extra_notifications_title">Notifications</string>
     <string name="perm_guide_extra_notifications_desc">See delivery confirmations and alerts</string>
     <string name="perm_guide_extra_exact_alarms_title">Alarms &amp; reminders</string>
     <string name="perm_guide_extra_exact_alarms_desc">Send at the exact scheduled minute</string>
+    <string name="perm_guide_extra_hibernation_title">Pause app activity if unused</string>
+    <string name="perm_guide_extra_hibernation_desc">Keep turned off so long-range schedules stay active</string>
     <string name="perm_guide_extra_battery_title">Unrestricted battery</string>
     <string name="perm_guide_extra_action_allow">Allow</string>
     <string name="perm_guide_extra_action_open">Open</string>
+    <string name="perm_guide_extra_action_turn_off">Turn off</string>
+    <string name="perm_guide_battery_prompt_title">Keep scheduled texts on time</string>
+    <string name="perm_guide_battery_prompt_body">Allowing unrestricted battery helps AutoSMS send your scheduled texts reliably in the background.\n\n%1$s</string>
+    <string name="perm_guide_test_sms_toggle">Send a test text</string>
+    <string name="perm_guide_test_sms_hint">Your phone number</string>
+    <string name="perm_guide_test_sms_send">Send</string>
+    <string name="perm_guide_test_sms_message">AutoSMS test text — scheduled sending is working.</string>
+    <string name="perm_guide_test_sms_sending">Sending test text…</string>
+    <string name="perm_guide_test_sms_sent">Test text sent ✓</string>
+    <string name="perm_guide_test_sms_no_service">Couldn\'t send: no mobile service.</string>
+    <string name="perm_guide_test_sms_radio_off">Couldn\'t send: airplane mode or radio is off.</string>
+    <string name="perm_guide_test_sms_limit">Couldn\'t send: SMS rate limit reached.</string>
+    <string name="perm_guide_test_sms_failed">Couldn\'t send test text. Check the number and SMS settings.</string>
+    <string name="perm_guide_test_sms_timeout">No confirmation yet. Check if your phone showed an SMS confirmation prompt (e.g. Xiaomi/Oppo/realme).</string>
+    <string name="perm_guide_test_sms_invalid_number">Enter a valid phone number.</string>
 
     <!-- OEM headers -->
     <string name="perm_guide_oem_samsung">Steps for Samsung (One UI)</string>
@@ -296,10 +321,10 @@
     <string name="perm_guide_tip_xiaomi_other">Tip: on some Xiaomi/Redmi phones, also check Other permissions › Send SMS.</string>
 
     <!-- OEM battery hints -->
-    <string name="perm_guide_battery_samsung">Find AutoSMS and choose Battery › Unrestricted.</string>
-    <string name="perm_guide_battery_xiaomi">Find AutoSMS and set Battery saver › No restrictions.</string>
-    <string name="perm_guide_battery_oppo_oneplus">Find AutoSMS and allow background activity / Unrestricted.</string>
-    <string name="perm_guide_battery_vivo">Find AutoSMS and choose Battery › Unrestricted.</string>
-    <string name="perm_guide_battery_huawei_honor">Find AutoSMS under App launch and manage manually.</string>
-    <string name="perm_guide_battery_generic">Find AutoSMS and choose Unrestricted or Don\'t optimize.</string>
+    <string name="perm_guide_battery_samsung">Choose Battery › Unrestricted, and add AutoSMS to Never sleeping apps.</string>
+    <string name="perm_guide_battery_xiaomi">Set Battery saver › No restrictions, and enable Autostart.</string>
+    <string name="perm_guide_battery_oppo_oneplus">Allow background activity / Unrestricted, and enable Auto-launch.</string>
+    <string name="perm_guide_battery_vivo">Choose Battery › Unrestricted, and enable Autostart.</string>
+    <string name="perm_guide_battery_huawei_honor">Under App launch, manage manually (auto-launch &amp; background).</string>
+    <string name="perm_guide_battery_generic">Choose Unrestricted or Don\'t optimize.</string>
 </resources>

@@ -1,39 +1,53 @@
 package com.elias.autosms.ui
 
 import android.Manifest
+import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.DialogInterface
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
+import android.telephony.SmsManager
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.os.bundleOf
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.lifecycleScope
 import com.elias.autosms.R
 import com.elias.autosms.databinding.ItemPermissionStepBinding
 import com.elias.autosms.databinding.SheetSmsPermissionGuideBinding
-import com.elias.autosms.utils.AppPermission
+import com.elias.autosms.receiver.SmsSentCallbackRegistry
+import com.elias.autosms.receiver.SmsSentReceiver
 import com.elias.autosms.utils.AppPrefs
+import com.elias.autosms.utils.HibernationStatus
 import com.elias.autosms.utils.OemGuideStrings
 import com.elias.autosms.utils.OemPermissionGuide
 import com.elias.autosms.utils.PermissionHealth
 import com.elias.autosms.utils.PermissionHealthReport
 import com.elias.autosms.utils.SettingsIntents
 import com.elias.autosms.utils.SmsPermission
+import com.elias.autosms.utils.TestSmsOutcome
+import com.elias.autosms.utils.TestSmsResultMapper
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.MaterialColors
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Guided Material 3 bottom sheet for enabling SEND_SMS (plus optional reliability permissions).
- * Step 1 tries the standard runtime prompt first; if permanently denied or blocked, Step 2 shows
- * OEM-tailored Settings instructions including Android 13+ "Allow restricted settings" steps.
- * Returning from Settings automatically re-checks and flips to the success state ("Texting is on ✓").
+ * Guided Material 3 bottom sheet for enabling SEND_SMS and viewing unified Setup health:
+ * SMS permission, exact alarms, app hibernation, battery optimization (+ OEM hint),
+ * notifications, and an inline "Send a test text" checker.
  */
 class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
 
@@ -43,6 +57,10 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
     private var showManualSteps = false
     private var softDeniedOnce = false
     private var resultDelivered = false
+    private var hibernationStatus: HibernationStatus = HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN
+    private var testSmsExpanded = false
+    private var activeTestSmsToken: String? = null
+    private var testSmsJob: Job? = null
 
     private val smsPermissionLauncher =
             registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -53,9 +71,9 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
                     AppPrefs.clearSmsPermissionDenied(ctx)
                 } else {
                     AppPrefs.setSmsPermissionDenied(ctx)
-                    val activity = activity
-                    if (activity != null) {
-                        val health = PermissionHealth.inspect(activity)
+                    val act = activity
+                    if (act != null) {
+                        val health = PermissionHealth.inspect(act, hibernationStatus)
                         if (health.isSmsPermanentlyDenied || health.isRestrictedSettingsLikely) {
                             showManualSteps = true
                         } else {
@@ -65,7 +83,7 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
                         softDeniedOnce = true
                     }
                 }
-                if (_binding != null) renderState()
+                if (_binding != null && isAdded) renderState()
             }
 
     private val notificationPermissionLauncher =
@@ -76,7 +94,12 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
                 } else {
                     AppPrefs.setNotificationPermissionDenied(ctx)
                 }
-                if (_binding != null) renderState()
+                if (_binding != null && isAdded) renderState()
+            }
+
+    private val hibernationLauncher =
+            registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+                refreshHibernationAndRender()
             }
 
     override fun getTheme(): Int = R.style.ThemeOverlay_AutoSMS_BottomSheetDialog
@@ -86,6 +109,7 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         if (savedInstanceState != null) {
             showManualSteps = savedInstanceState.getBoolean(STATE_SHOW_MANUAL_STEPS, false)
             softDeniedOnce = savedInstanceState.getBoolean(STATE_SOFT_DENIED_ONCE, false)
+            testSmsExpanded = savedInstanceState.getBoolean(STATE_TEST_SMS_EXPANDED, false)
         }
     }
 
@@ -123,13 +147,9 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         }
 
         binding.buttonOpenSettings.setOnClickListener {
-            if (!SettingsIntents.openAppDetails(requireContext())) {
-                Toast.makeText(
-                                requireContext(),
-                                R.string.perm_guide_settings_unavailable,
-                                Toast.LENGTH_LONG
-                        )
-                        .show()
+            val ctx = context ?: return@setOnClickListener
+            if (!SettingsIntents.openAppDetails(ctx)) {
+                Toast.makeText(ctx, R.string.perm_guide_settings_unavailable, Toast.LENGTH_LONG).show()
             }
         }
 
@@ -139,7 +159,8 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         }
 
         binding.buttonNotNow.setOnClickListener {
-            deliverResult(granted = SmsPermission.isGranted(requireContext()))
+            val ctx = context
+            deliverResult(granted = ctx != null && SmsPermission.isGranted(ctx))
             dismiss()
         }
 
@@ -160,25 +181,65 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         }
 
         binding.buttonExtraExactAlarms.setOnClickListener {
-            SettingsIntents.openExactAlarmSettings(requireContext())
+            val ctx = context ?: return@setOnClickListener
+            SettingsIntents.openExactAlarmSettings(ctx)
+        }
+
+        binding.buttonExtraHibernation.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            val intent = SettingsIntents.buildManageUnusedAppRestrictionsIntent(ctx)
+            if (intent != null) {
+                try {
+                    hibernationLauncher.launch(intent)
+                } catch (_: ActivityNotFoundException) {
+                    SettingsIntents.openAppDetails(ctx)
+                } catch (_: SecurityException) {
+                    SettingsIntents.openAppDetails(ctx)
+                }
+            } else {
+                SettingsIntents.openAppDetails(ctx)
+            }
         }
 
         binding.buttonExtraBattery.setOnClickListener {
-            SettingsIntents.openBatterySettings(requireContext())
+            val ctx = context ?: return@setOnClickListener
+            SettingsIntents.requestIgnoreBatteryOptimizations(ctx)
+        }
+
+        binding.buttonToggleTestSms.setOnClickListener {
+            testSmsExpanded = !testSmsExpanded
+            binding.layoutTestSmsInput.visibility = if (testSmsExpanded) View.VISIBLE else View.GONE
+            if (testSmsExpanded) {
+                binding.editTestSmsNumber.requestFocus()
+            }
+        }
+        binding.layoutTestSmsInput.visibility = if (testSmsExpanded) View.VISIBLE else View.GONE
+
+        binding.buttonSendTestSmsNow.setOnClickListener { sendTestSms() }
+        binding.editTestSmsNumber.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                sendTestSms()
+                true
+            } else false
         }
 
         renderState()
+        refreshHibernationAndRender()
     }
 
     override fun onResume() {
         super.onResume()
-        if (_binding != null) renderState()
+        if (_binding != null && isAdded) {
+            renderState()
+            refreshHibernationAndRender()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_SHOW_MANUAL_STEPS, showManualSteps)
         outState.putBoolean(STATE_SOFT_DENIED_ONCE, softDeniedOnce)
+        outState.putBoolean(STATE_TEST_SMS_EXPANDED, testSmsExpanded)
     }
 
     override fun onDismiss(dialog: DialogInterface) {
@@ -188,8 +249,22 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        testSmsJob?.cancel()
+        testSmsJob = null
+        activeTestSmsToken?.let {
+            SmsSentCallbackRegistry.unregister(it)
+            activeTestSmsToken = null
+        }
         _binding = null
         super.onDestroyView()
+    }
+
+    private fun refreshHibernationAndRender() {
+        val ctx = context ?: return
+        PermissionHealth.checkHibernationStatus(ctx) { status ->
+            hibernationStatus = status
+            if (_binding != null && isAdded) renderState()
+        }
     }
 
     private fun deliverResult(granted: Boolean) {
@@ -200,7 +275,8 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
 
     private fun renderState() {
         val act = activity ?: return
-        val health = PermissionHealth.inspect(act)
+        if (!isAdded || _binding == null) return
+        val health = PermissionHealth.inspect(act, hibernationStatus)
 
         if (health.smsGranted) {
             AppPrefs.clearSmsPermissionDenied(act)
@@ -308,20 +384,125 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         b.textGuideTitle.setText(R.string.perm_guide_success_title)
         b.textGuideSubtitle.setText(R.string.perm_guide_success_body)
 
-        val missingOptional = health.missingOptional
-        b.cardExtras.visibility = if (missingOptional.isEmpty()) View.GONE else View.VISIBLE
-        b.rowExtraNotifications.visibility =
-                if (AppPermission.POST_NOTIFICATIONS in missingOptional) View.VISIBLE else View.GONE
+        // Exact alarms (API 31+)
         b.rowExtraExactAlarms.visibility =
-                if (AppPermission.EXACT_ALARMS in missingOptional) View.VISIBLE else View.GONE
-        b.rowExtraBattery.visibility =
-                if (AppPermission.BATTERY_UNRESTRICTED in missingOptional) View.VISIBLE else View.GONE
+                if (Build.VERSION.SDK_INT >= PermissionHealth.API_EXACT_ALARM) View.VISIBLE else View.GONE
+        b.statusExactAlarmsOk.visibility = if (health.exactAlarmsGranted) View.VISIBLE else View.GONE
+        b.buttonExtraExactAlarms.visibility = if (health.exactAlarmsGranted) View.GONE else View.VISIBLE
 
-        if (AppPermission.BATTERY_UNRESTRICTED in missingOptional) {
-            val oem = OemPermissionGuide.detectOem(Build.MANUFACTURER, Build.BRAND)
-            val hint = OemPermissionGuide.batteryHintFor(oem)
-            b.textExtraBatteryDesc.setText(OemGuideStrings.batteryHint(hint))
+        // Hibernation / unused app restrictions
+        val showHibernation = health.hibernationStatus != HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN
+        b.rowExtraHibernation.visibility = if (showHibernation) View.VISIBLE else View.GONE
+        if (showHibernation) {
+            val needsAction = health.hibernationNeedsAction
+            b.statusHibernationOk.visibility = if (needsAction) View.GONE else View.VISIBLE
+            b.buttonExtraHibernation.visibility = if (needsAction) View.VISIBLE else View.GONE
         }
+
+        // Battery optimization + OEM sleep/autostart hint
+        val oem = OemPermissionGuide.detectOem(Build.MANUFACTURER, Build.BRAND)
+        val hint = OemPermissionGuide.batteryHintFor(oem)
+        b.textExtraBatteryDesc.setText(OemGuideStrings.batteryHint(hint))
+        b.statusBatteryOk.visibility = if (health.batteryUnrestricted) View.VISIBLE else View.GONE
+        b.buttonExtraBattery.visibility = if (health.batteryUnrestricted) View.GONE else View.VISIBLE
+
+        // Notifications (API 33+)
+        b.rowExtraNotifications.visibility =
+                if (Build.VERSION.SDK_INT >= PermissionHealth.API_POST_NOTIFICATIONS) View.VISIBLE else View.GONE
+        b.statusNotificationsOk.visibility = if (health.notificationsGranted) View.VISIBLE else View.GONE
+        b.buttonExtraNotifications.visibility = if (health.notificationsGranted) View.GONE else View.VISIBLE
+    }
+
+    private fun sendTestSms() {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val number = b.editTestSmsNumber.text?.toString().orEmpty().trim()
+        if (!TestSmsResultMapper.isValidTestNumber(number)) {
+            b.inputLayoutTestSmsNumber.error = getString(R.string.perm_guide_test_sms_invalid_number)
+            return
+        }
+        b.inputLayoutTestSmsNumber.error = null
+
+        if (!SmsPermission.isGranted(ctx)) {
+            renderState()
+            return
+        }
+
+        testSmsJob?.cancel()
+        activeTestSmsToken?.let { SmsSentCallbackRegistry.unregister(it) }
+
+        val token = "test_${UUID.randomUUID().toString().take(8)}"
+        activeTestSmsToken = token
+        val deferred = CompletableDeferred<Int>()
+        SmsSentCallbackRegistry.register(token) { _, resultCode ->
+            deferred.complete(resultCode)
+        }
+
+        val appCtx = ctx.applicationContext
+        val intent =
+                Intent(appCtx, SmsSentReceiver::class.java).apply {
+                    action = "${SmsSentReceiver.ACTION_SMS_SENT}.$token"
+                    putExtra(SmsSentReceiver.EXTRA_TOKEN, token)
+                    putExtra(SmsSentReceiver.EXTRA_PART, 0)
+                }
+        val sentIntent =
+                PendingIntent.getBroadcast(
+                        appCtx,
+                        SmsSentCallbackRegistry.nextRequestCode(),
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+
+        b.buttonSendTestSmsNow.isEnabled = false
+        b.textTestSmsStatus.visibility = View.VISIBLE
+        b.textTestSmsStatus.setText(R.string.perm_guide_test_sms_sending)
+
+        try {
+            val smsManager =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        appCtx.getSystemService(SmsManager::class.java)
+                    } else {
+                        @Suppress("DEPRECATION") SmsManager.getDefault()
+                    }
+            if (smsManager == null) {
+                throw IllegalStateException("SmsManager unavailable")
+            }
+            smsManager.sendTextMessage(
+                    number,
+                    null,
+                    getString(R.string.perm_guide_test_sms_message),
+                    sentIntent,
+                    null
+            )
+        } catch (_: Exception) {
+            SmsSentCallbackRegistry.unregister(token)
+            activeTestSmsToken = null
+            b.buttonSendTestSmsNow.isEnabled = true
+            b.textTestSmsStatus.setText(R.string.perm_guide_test_sms_failed)
+            return
+        }
+
+        testSmsJob =
+                viewLifecycleOwner.lifecycleScope.launch {
+                    try {
+                        val code = withTimeoutOrNull(TEST_SMS_TIMEOUT_MS) { deferred.await() }
+                        val currentBinding = _binding ?: return@launch
+                        val resId =
+                                when (TestSmsResultMapper.mapResultCode(code)) {
+                                    TestSmsOutcome.SENT -> R.string.perm_guide_test_sms_sent
+                                    TestSmsOutcome.NO_SERVICE -> R.string.perm_guide_test_sms_no_service
+                                    TestSmsOutcome.RADIO_OFF -> R.string.perm_guide_test_sms_radio_off
+                                    TestSmsOutcome.LIMIT_EXCEEDED -> R.string.perm_guide_test_sms_limit
+                                    TestSmsOutcome.FAILED -> R.string.perm_guide_test_sms_failed
+                                    TestSmsOutcome.TIMED_OUT -> R.string.perm_guide_test_sms_timeout
+                                }
+                        currentBinding.textTestSmsStatus.setText(resId)
+                        currentBinding.buttonSendTestSmsNow.isEnabled = true
+                    } finally {
+                        SmsSentCallbackRegistry.unregister(token)
+                        if (activeTestSmsToken == token) activeTestSmsToken = null
+                    }
+                }
     }
 
     companion object {
@@ -329,8 +510,10 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         const val REQUEST_KEY = "sms_permission_guide_result"
         const val RESULT_GRANTED = "granted"
 
+        private const val TEST_SMS_TIMEOUT_MS = 15_000L
         private const val STATE_SHOW_MANUAL_STEPS = "show_manual_steps"
         private const val STATE_SOFT_DENIED_ONCE = "soft_denied_once"
+        private const val STATE_TEST_SMS_EXPANDED = "test_sms_expanded"
 
         fun show(fm: FragmentManager) {
             if (fm.isStateSaved) return

@@ -18,17 +18,19 @@
          fall back to an inexact alarm. USE_EXACT_ALARM is deliberately NOT used:
          Play restricts it to alarm-clock and calendar apps. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Task-automation exception (Play policy): asked once, with explanation, only
+         after the user creates their first schedule, so OEM battery killers don't
+         pause scheduled SMS sends. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Android 13+: needed to show the "tap to send" notification when SMS
-         permission is off, and nothing else. -->
+         permission is off, and optional sent/failure confirmations. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Deliberately NOT requested:
          - RECEIVE_SMS / READ_SMS / READ_CONTACTS: the app never reads messages or
            contacts. The contact picker uses ACTION_PICK, which grants one-off access
            to the single contact the user taps.
-         - REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: setAlarmClock() is already exempt
-           from Doze/App Standby, so we only link to the system battery settings list
-           (ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), which needs no permission.
+         - USE_EXACT_ALARM: restricted to alarm-clock and calendar apps on Play.
          - INTERNET: nothing leaves the phone. -->
 
     <!-- Merged in by WorkManager for expedited/foreground work, which this app
@@ -124,8 +126,11 @@
             <intent-filter>
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
-            <!-- Alarms are absolute instants; a 9:00 schedule must move when the
-                 user changes time zone (travel). Exempt from implicit-broadcast limits. -->
+            <!-- Alarms are absolute instants; re-arm if the user changes the clock
+                 or time zone. Exempt from implicit-broadcast limits. -->
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>

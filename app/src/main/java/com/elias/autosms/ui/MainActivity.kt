@@ -1,13 +1,10 @@
 package com.elias.autosms.ui
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.util.Log
 import android.widget.RadioGroup
 import android.widget.Toast
@@ -28,7 +25,12 @@ import com.elias.autosms.databinding.ActivityMainBinding
 import com.elias.autosms.repository.SmsScheduleRepository
 import com.elias.autosms.ui.adapter.SmsScheduleAdapter
 import com.elias.autosms.utils.AppPrefs
+import com.elias.autosms.utils.CriticalBannerState
+import com.elias.autosms.utils.OemGuideStrings
+import com.elias.autosms.utils.OemPermissionGuide
+import com.elias.autosms.utils.PermissionHealth
 import com.elias.autosms.utils.ReviewPrompter
+import com.elias.autosms.utils.SettingsIntents
 import com.elias.autosms.utils.SmsPermission
 import com.elias.autosms.viewmodel.MainViewModel
 import com.elias.autosms.viewmodel.MainViewModelFactory
@@ -48,8 +50,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_OPEN_PERMISSION_GUIDE = "open_permission_guide"
-        // Per-process guards so these system prompts don't reappear on every rotation/launch.
-        private var exactAlarmPromptShownThisProcess = false
+        // Per-process guard so the notification prompt doesn't reappear on every rotation/launch.
         private var notificationPromptShownThisProcess = false
     }
 
@@ -59,7 +60,7 @@ class MainActivity : AppCompatActivity() {
                 updateReminderModeBanner()
                 if (result.resultCode == RESULT_OK && SmsPermission.isGranted(this)) {
                     Toast.makeText(this, getString(R.string.permissions_granted), Toast.LENGTH_SHORT).show()
-                    checkSpecialPermissions()
+                    requestNotificationPermissionIfNeeded()
                 } else if (!SmsPermission.isGranted(this) && AppPrefs.wasSmsPermissionDenied(this)) {
                     // User hit a denial / restricted-settings block on first launch: guide them right away.
                     SmsPermissionGuideSheet.show(supportFragmentManager)
@@ -128,8 +129,11 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateReminderModeBanner()
-        // "A quick favour" review card after the 3rd successful automated send.
-        ReviewPrompter.maybeShow(this)
+        // One-time explained battery-exemption prompt only after the first schedule is created.
+        if (!maybeShowPostFirstScheduleBatteryPrompt()) {
+            // "A quick favour" review card after the 3rd successful automated send.
+            ReviewPrompter.maybeShow(this)
+        }
     }
 
     override fun onStop() {
@@ -160,6 +164,10 @@ class MainActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.action_groups -> {
                     startActivity(GroupsActivity.intent(this))
+                    true
+                }
+                R.id.action_setup_health -> {
+                    SmsPermissionGuideSheet.show(supportFragmentManager)
                     true
                 }
                 R.id.action_rate -> {
@@ -229,9 +237,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateReminderModeBanner() {
-        val show = !SmsPermission.isGranted(this) && !bannerDismissedUntilLeave
-        binding.cardReminderMode.visibility =
-                if (show) android.view.View.VISIBLE else android.view.View.GONE
+        if (bannerDismissedUntilLeave) {
+            binding.cardReminderMode.visibility = android.view.View.GONE
+            return
+        }
+        when (PermissionHealth.inspect(this).criticalBanner) {
+            CriticalBannerState.SMS_OFF -> {
+                binding.textBannerTitle.setText(R.string.sms_off_banner_title)
+                binding.textBannerBody.setText(R.string.sms_off_banner_body)
+                binding.cardReminderMode.visibility = android.view.View.VISIBLE
+            }
+            CriticalBannerState.EXACT_ALARMS_OFF -> {
+                binding.textBannerTitle.setText(R.string.exact_alarms_banner_title)
+                binding.textBannerBody.setText(R.string.exact_alarms_banner_body)
+                binding.cardReminderMode.visibility = android.view.View.VISIBLE
+            }
+            CriticalBannerState.NONE -> {
+                binding.cardReminderMode.visibility = android.view.View.GONE
+            }
+        }
     }
 
     private fun setupPermissionGuideResultListener() {
@@ -249,7 +273,7 @@ class MainActivity : AppCompatActivity() {
                 viewModel.toggleSchedule(pendingId, true)
             }
             if (granted) {
-                checkSpecialPermissions()
+                requestNotificationPermissionIfNeeded()
             }
         }
     }
@@ -354,10 +378,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     // First launch: show the prominent disclosure before any SEND_SMS dialog.
-    // Later launches never re-prompt on their own; the reminder-mode banner offers it.
+    // Later launches never re-prompt on their own; the critical banner / Setup health offers it.
     private fun checkPermissions() {
         if (SmsPermission.isGranted(this)) {
-            checkSpecialPermissions()
+            requestNotificationPermissionIfNeeded()
         } else if (!AppPrefs.isDisclosureSeen(this)) {
             launchDisclosure()
         } else {
@@ -380,56 +404,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun checkSpecialPermissions() {
-        if (!checkAlarmPermission()) checkBatteryOptimization()
-    }
-
-    // Android 12+: "Alarms & reminders" special access for exact send times.
-    // Explain first, then open the system screen; once per app process so we don't nag.
-    // Returns true if a dialog was shown.
-    private fun checkAlarmPermission(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || exactAlarmPromptShownThisProcess) return false
-        val alarmManager = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
-        if (alarmManager.canScheduleExactAlarms()) return false
-        exactAlarmPromptShownThisProcess = true
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.exact_alarm_title)
-                .setMessage(R.string.exact_alarm_message)
-                .setPositiveButton(R.string.open_settings) { _, _ ->
-                    try {
-                        startActivity(
-                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                                        .setData(Uri.fromParts("package", packageName, null))
-                        )
-                    } catch (e: ActivityNotFoundException) {
-                        Log.w("MainActivity", "No exact-alarm settings screen", e)
-                    }
+    // One-time explained battery-exemption prompt (Play policy: task automation),
+    // shown ONLY after the user has created their first schedule, never on cold start.
+    private fun maybeShowPostFirstScheduleBatteryPrompt(): Boolean {
+        if (!AppPrefs.hasCreatedFirstSchedule(this)) return false
+        if (AppPrefs.isBatteryTipShown(this)) return false
+        if (PermissionHealth.isIgnoringBatteryOptimizations(this)) return false
+        AppPrefs.setBatteryTipShown(this)
+        val oem = OemPermissionGuide.detectOem(Build.MANUFACTURER, Build.BRAND)
+        val hint = getString(OemGuideStrings.batteryHint(OemPermissionGuide.batteryHintFor(oem)))
+        MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.perm_guide_battery_prompt_title)
+                .setMessage(getString(R.string.perm_guide_battery_prompt_body, hint))
+                .setPositiveButton(R.string.perm_guide_extra_action_allow) { _, _ ->
+                    SettingsIntents.requestIgnoreBatteryOptimizations(this)
                 }
                 .setNegativeButton(R.string.later, null)
                 .show()
         return true
-    }
-
-    // Optional tip, shown once ever. Uses the battery-optimisation settings LIST
-    // (no REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission needed). setAlarmClock()
-    // is already Doze-exempt; this only helps on aggressive OEM builds.
-    private fun checkBatteryOptimization() {
-        if (AppPrefs.isBatteryTipShown(this)) return
-        val powerManager = getSystemService(POWER_SERVICE) as android.os.PowerManager
-        if (powerManager.isIgnoringBatteryOptimizations(packageName)) return
-        AppPrefs.setBatteryTipShown(this)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.battery_optimization)
-                .setMessage(R.string.battery_optimization_message)
-                .setPositiveButton(R.string.open_settings) { _, _ ->
-                    try {
-                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    } catch (e: ActivityNotFoundException) {
-                        Log.w("MainActivity", "No battery optimisation settings screen", e)
-                    }
-                }
-                .setNegativeButton(R.string.later, null)
-                .show()
     }
 
     // Show confirmation dialog before deleting a schedule

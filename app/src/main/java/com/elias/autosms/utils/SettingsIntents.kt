@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.annotation.StringRes
+import androidx.core.content.IntentCompat
 import com.elias.autosms.R
 
 /**
@@ -41,10 +42,21 @@ object SettingsIntents {
         return openAppDetails(context)
     }
 
-    fun openBatterySettings(context: Context): Boolean {
-        return tryStart(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) ||
+    fun requestIgnoreBatteryOptimizations(context: Context): Boolean {
+        val packageUri = Uri.fromParts("package", context.packageName, null)
+        return tryStart(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri)) ||
+                tryStart(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) ||
                 openAppDetails(context)
     }
+
+    fun openBatterySettings(context: Context): Boolean = requestIgnoreBatteryOptimizations(context)
+
+    fun buildManageUnusedAppRestrictionsIntent(context: Context): Intent? =
+            try {
+                IntentCompat.createManageUnusedAppRestrictionsIntent(context, context.packageName)
+            } catch (_: Exception) {
+                null
+            }
 
     private fun tryStart(context: Context, intent: Intent): Boolean =
             try {

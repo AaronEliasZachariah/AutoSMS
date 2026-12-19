@@ -7,6 +7,10 @@
         android:title="@string/groups_menu"
         app:showAsAction="ifRoom|withText" />
     <item
+        android:id="@+id/action_setup_health"
+        android:title="@string/menu_setup_health"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_rate"
         android:title="@string/menu_rate"
         app:showAsAction="never" />

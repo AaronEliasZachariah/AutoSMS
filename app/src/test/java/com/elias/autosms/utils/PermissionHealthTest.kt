@@ -15,7 +15,8 @@ class PermissionHealthTest {
             notificationsGranted: Boolean = true,
             exactAlarmsGranted: Boolean = true,
             batteryUnrestricted: Boolean = true,
-            installerPackage: String? = PermissionHealth.PLAY_STORE_PACKAGE
+            installerPackage: String? = PermissionHealth.PLAY_STORE_PACKAGE,
+            hibernationStatus: HibernationStatus = HibernationStatus.DISABLED
     ) = PermissionSnapshot(
             sdkInt = sdkInt,
             smsGranted = smsGranted,
@@ -24,7 +25,8 @@ class PermissionHealthTest {
             notificationsGranted = notificationsGranted,
             exactAlarmsGranted = exactAlarmsGranted,
             batteryUnrestricted = batteryUnrestricted,
-            installerPackage = installerPackage
+            installerPackage = installerPackage,
+            hibernationStatus = hibernationStatus
     )
 
     @Test
@@ -189,5 +191,73 @@ class PermissionHealthTest {
         }
         assertTrue(afterDenial.isRestrictedSettingsLikely)
         assertTrue(afterDenial.shouldShowSettingsSteps)
+    }
+
+    @Test
+    fun hibernationStatusMappingAndReporting() {
+        assertEquals(
+                HibernationStatus.DISABLED,
+                PermissionHealth.mapUnusedAppRestrictionsStatus(PermissionHealth.UNUSED_APP_DISABLED)
+        )
+        assertEquals(
+                HibernationStatus.ENABLED,
+                PermissionHealth.mapUnusedAppRestrictionsStatus(PermissionHealth.UNUSED_APP_API_30_BACKPORT)
+        )
+        assertEquals(
+                HibernationStatus.ENABLED,
+                PermissionHealth.mapUnusedAppRestrictionsStatus(PermissionHealth.UNUSED_APP_API_30)
+        )
+        assertEquals(
+                HibernationStatus.ENABLED,
+                PermissionHealth.mapUnusedAppRestrictionsStatus(PermissionHealth.UNUSED_APP_API_31)
+        )
+        assertEquals(
+                HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN,
+                PermissionHealth.mapUnusedAppRestrictionsStatus(0)
+        )
+        assertEquals(
+                HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN,
+                PermissionHealth.mapUnusedAppRestrictionsStatus(1)
+        )
+
+        val enabled = PermissionHealth.evaluate(snapshot(hibernationStatus = HibernationStatus.ENABLED))
+        assertTrue(enabled.hibernationNeedsAction)
+        assertTrue(AppPermission.HIBERNATION_DISABLED in enabled.missingOptional)
+        assertFalse(enabled.isAllHealthy)
+
+        val disabled = PermissionHealth.evaluate(snapshot(hibernationStatus = HibernationStatus.DISABLED))
+        assertFalse(disabled.hibernationNeedsAction)
+        assertFalse(AppPermission.HIBERNATION_DISABLED in disabled.missingOptional)
+        assertTrue(disabled.isAllHealthy)
+
+        val unknown = PermissionHealth.evaluate(snapshot(hibernationStatus = HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN))
+        assertFalse(unknown.hibernationNeedsAction)
+        assertFalse(AppPermission.HIBERNATION_DISABLED in unknown.missingOptional)
+    }
+
+    @Test
+    fun criticalBannerReflectsOnlySmsAndExactAlarms() {
+        val healthy = PermissionHealth.evaluate(snapshot())
+        assertEquals(CriticalBannerState.NONE, healthy.criticalBanner)
+        assertFalse(healthy.hasCriticalIssue)
+
+        val onlyBatteryMissing = PermissionHealth.evaluate(snapshot(batteryUnrestricted = false))
+        assertEquals(CriticalBannerState.NONE, onlyBatteryMissing.criticalBanner)
+        assertFalse(onlyBatteryMissing.hasCriticalIssue)
+
+        val onlyHibernationEnabled = PermissionHealth.evaluate(snapshot(hibernationStatus = HibernationStatus.ENABLED))
+        assertEquals(CriticalBannerState.NONE, onlyHibernationEnabled.criticalBanner)
+        assertFalse(onlyHibernationEnabled.hasCriticalIssue)
+
+        val smsOff = PermissionHealth.evaluate(snapshot(smsGranted = false, exactAlarmsGranted = false))
+        assertEquals(CriticalBannerState.SMS_OFF, smsOff.criticalBanner)
+        assertTrue(smsOff.hasCriticalIssue)
+
+        val exactOff = PermissionHealth.evaluate(snapshot(smsGranted = true, exactAlarmsGranted = false, sdkInt = 34))
+        assertEquals(CriticalBannerState.EXACT_ALARMS_OFF, exactOff.criticalBanner)
+        assertTrue(exactOff.hasCriticalIssue)
+
+        val exactIgnoredPre31 = PermissionHealth.evaluate(snapshot(smsGranted = true, exactAlarmsGranted = false, sdkInt = 30))
+        assertEquals(CriticalBannerState.NONE, exactIgnoredPre31.criticalBanner)
     }
 }

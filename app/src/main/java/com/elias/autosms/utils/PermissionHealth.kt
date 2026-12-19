@@ -7,12 +7,27 @@ import android.content.Context
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.PackageManagerCompat
 
 enum class AppPermission {
     SEND_SMS,
     POST_NOTIFICATIONS,
     EXACT_ALARMS,
+    HIBERNATION_DISABLED,
     BATTERY_UNRESTRICTED
+}
+
+enum class HibernationStatus {
+    DISABLED,
+    ENABLED,
+    NOT_AVAILABLE_OR_UNKNOWN
+}
+
+enum class CriticalBannerState {
+    NONE,
+    SMS_OFF,
+    EXACT_ALARMS_OFF
 }
 
 data class PermissionSnapshot(
@@ -23,7 +38,8 @@ data class PermissionSnapshot(
         val notificationsGranted: Boolean,
         val exactAlarmsGranted: Boolean,
         val batteryUnrestricted: Boolean,
-        val installerPackage: String?
+        val installerPackage: String?,
+        val hibernationStatus: HibernationStatus = HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN
 )
 
 data class PermissionHealthReport(
@@ -31,6 +47,7 @@ data class PermissionHealthReport(
         val notificationsGranted: Boolean,
         val exactAlarmsGranted: Boolean,
         val batteryUnrestricted: Boolean,
+        val hibernationStatus: HibernationStatus,
         val missingRequired: List<AppPermission>,
         val missingOptional: List<AppPermission>,
         val isSmsPermanentlyDenied: Boolean,
@@ -42,12 +59,25 @@ data class PermissionHealthReport(
     val isAllHealthy: Boolean
         get() = missingAll.isEmpty()
 
+    val hibernationNeedsAction: Boolean
+        get() = hibernationStatus == HibernationStatus.ENABLED
+
+    val criticalBanner: CriticalBannerState
+        get() = when {
+            !smsGranted -> CriticalBannerState.SMS_OFF
+            !exactAlarmsGranted -> CriticalBannerState.EXACT_ALARMS_OFF
+            else -> CriticalBannerState.NONE
+        }
+
+    val hasCriticalIssue: Boolean
+        get() = criticalBanner != CriticalBannerState.NONE
+
     val shouldShowSettingsSteps: Boolean
         get() = !smsGranted && isSmsPermanentlyDenied
 }
 
 /**
- * Single source of truth for AutoSMS permission health.
+ * Single source of truth for AutoSMS permission and reliability health.
  * Evaluation logic is pure Kotlin so it can be unit-tested on the JVM without Robolectric.
  */
 object PermissionHealth {
@@ -55,6 +85,21 @@ object PermissionHealth {
     const val API_EXACT_ALARM = 31
     const val API_RESTRICTED_SETTINGS = 33
     const val API_POST_NOTIFICATIONS = 33
+
+    // Mirrors androidx.core.content.UnusedAppRestrictionsConstants values.
+    const val UNUSED_APP_DISABLED = 2
+    const val UNUSED_APP_API_30_BACKPORT = 3
+    const val UNUSED_APP_API_30 = 4
+    const val UNUSED_APP_API_31 = 5
+
+    fun mapUnusedAppRestrictionsStatus(statusCode: Int): HibernationStatus =
+            when (statusCode) {
+                UNUSED_APP_API_30_BACKPORT,
+                UNUSED_APP_API_30,
+                UNUSED_APP_API_31 -> HibernationStatus.ENABLED
+                UNUSED_APP_DISABLED -> HibernationStatus.DISABLED
+                else -> HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN
+            }
 
     fun isInstallerNonPlayStore(installerPackage: String?): Boolean =
             installerPackage.isNullOrBlank() || installerPackage != PLAY_STORE_PACKAGE
@@ -77,6 +122,9 @@ object PermissionHealth {
         val missingOptional = buildList {
             if (!effectiveNotifications) add(AppPermission.POST_NOTIFICATIONS)
             if (!effectiveExactAlarms) add(AppPermission.EXACT_ALARMS)
+            if (snapshot.hibernationStatus == HibernationStatus.ENABLED) {
+                add(AppPermission.HIBERNATION_DISABLED)
+            }
             if (!snapshot.batteryUnrestricted) add(AppPermission.BATTERY_UNRESTRICTED)
         }
 
@@ -97,6 +145,7 @@ object PermissionHealth {
                 notificationsGranted = effectiveNotifications,
                 exactAlarmsGranted = effectiveExactAlarms,
                 batteryUnrestricted = snapshot.batteryUnrestricted,
+                hibernationStatus = snapshot.hibernationStatus,
                 missingRequired = missingRequired,
                 missingOptional = missingOptional,
                 isSmsPermanentlyDenied = isPermanentlyDenied,
@@ -104,15 +153,23 @@ object PermissionHealth {
         )
     }
 
-    fun inspect(activity: Activity): PermissionHealthReport {
+    fun inspect(
+            activity: Activity,
+            hibernationStatus: HibernationStatus = HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN
+    ): PermissionHealthReport {
         val shouldShowRationale =
                 ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.SEND_SMS)
-        return inspect(activity, shouldShowSmsRationale = shouldShowRationale)
+        return inspect(
+                activity,
+                shouldShowSmsRationale = shouldShowRationale,
+                hibernationStatus = hibernationStatus
+        )
     }
 
     fun inspect(
             context: Context,
-            shouldShowSmsRationale: Boolean = false
+            shouldShowSmsRationale: Boolean = false,
+            hibernationStatus: HibernationStatus = HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN
     ): PermissionHealthReport {
         val smsGranted = SmsPermission.isGranted(context)
         val smsWasDeniedBefore = AppPrefs.wasSmsPermissionDenied(context)
@@ -124,13 +181,7 @@ object PermissionHealth {
                 } else {
                     true
                 }
-        val batteryUnrestricted =
-                try {
-                    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-                    powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
-                } catch (_: Exception) {
-                    false
-                }
+        val batteryUnrestricted = isIgnoringBatteryOptimizations(context)
 
         return evaluate(
                 PermissionSnapshot(
@@ -141,9 +192,40 @@ object PermissionHealth {
                         notificationsGranted = notificationsGranted,
                         exactAlarmsGranted = exactAlarmsGranted,
                         batteryUnrestricted = batteryUnrestricted,
-                        installerPackage = getInstallerPackage(context)
+                        installerPackage = getInstallerPackage(context),
+                        hibernationStatus = hibernationStatus
                 )
         )
+    }
+
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean =
+            try {
+                val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+            } catch (_: Exception) {
+                false
+            }
+
+    /** Asynchronously checks Android 12+ app hibernation / unused-app restrictions status. */
+    fun checkHibernationStatus(context: Context, onResult: (HibernationStatus) -> Unit) {
+        val appContext = context.applicationContext
+        try {
+            val future = PackageManagerCompat.getUnusedAppRestrictionsStatus(appContext)
+            future.addListener(
+                    {
+                        val mapped =
+                                try {
+                                    mapUnusedAppRestrictionsStatus(future.get())
+                                } catch (_: Exception) {
+                                    HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN
+                                }
+                        onResult(mapped)
+                    },
+                    ContextCompat.getMainExecutor(appContext)
+            )
+        } catch (_: Exception) {
+            onResult(HibernationStatus.NOT_AVAILABLE_OR_UNKNOWN)
+        }
     }
 
     fun getInstallerPackage(context: Context): String? =

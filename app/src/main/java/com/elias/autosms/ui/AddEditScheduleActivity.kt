@@ -44,6 +44,7 @@ import com.elias.autosms.data.SmsScheduleDatabase
 import com.elias.autosms.databinding.ActivityAddEditScheduleBinding
 import com.elias.autosms.databinding.ItemGroupBinding
 import com.elias.autosms.databinding.SheetGroupPickerBinding
+import com.elias.autosms.utils.AppPrefs
 import com.elias.autosms.utils.SmsPermission
 import com.elias.autosms.viewmodel.AddEditScheduleViewModel
 import com.elias.autosms.viewmodel.AddEditScheduleViewModelFactory
@@ -190,6 +191,7 @@ class AddEditScheduleActivity : AppCompatActivity() {
                     if (result.isEdit) {
                         Toast.makeText(this, getString(R.string.schedule_updated), Toast.LENGTH_SHORT).show()
                     } else {
+                        AppPrefs.markFirstScheduleCreated(this)
                         Toast.makeText(this, getString(R.string.schedule_saved), Toast.LENGTH_SHORT).show()
                     }
                     finish()
