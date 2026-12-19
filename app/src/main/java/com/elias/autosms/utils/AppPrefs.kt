@@ -9,6 +9,8 @@ object AppPrefs {
 
     private const val KEY_DISCLOSURE_SEEN = "sms_disclosure_seen"
     private const val KEY_SMS_PERMISSION_ASKED = "sms_permission_asked"
+    private const val KEY_SMS_PERMISSION_DENIED = "sms_permission_denied"
+    private const val KEY_NOTIF_PERMISSION_DENIED = "notif_permission_denied"
     private const val KEY_BATTERY_TIP_SHOWN = "battery_tip_shown"
     private const val KEY_SUCCESSFUL_SENDS = "successful_auto_sends"
     private const val KEY_REVIEW_PENDING = "review_pending"
@@ -25,6 +27,35 @@ object AppPrefs {
     /** True once the system SEND_SMS dialog has been shown at least once. */
     fun wasSmsPermissionAsked(context: Context) = prefs(context).getBoolean(KEY_SMS_PERMISSION_ASKED, false)
     fun setSmsPermissionAsked(context: Context) = prefs(context).edit { putBoolean(KEY_SMS_PERMISSION_ASKED, true) }
+
+    /**
+     * True after the user denied SEND_SMS (or had already been asked on an older build
+     * while SEND_SMS is still not granted). Call only after the runtime result returns.
+     */
+    fun wasSmsPermissionDenied(context: Context): Boolean {
+        val p = prefs(context)
+        return p.getBoolean(KEY_SMS_PERMISSION_DENIED, false) ||
+                (p.getBoolean(KEY_SMS_PERMISSION_ASKED, false) && !SmsPermission.isGranted(context))
+    }
+
+    fun setSmsPermissionDenied(context: Context) = prefs(context).edit {
+        putBoolean(KEY_SMS_PERMISSION_ASKED, true)
+        putBoolean(KEY_SMS_PERMISSION_DENIED, true)
+    }
+
+    fun clearSmsPermissionDenied(context: Context) = prefs(context).edit {
+        putBoolean(KEY_SMS_PERMISSION_DENIED, false)
+    }
+
+    /** Tracks whether the user denied POST_NOTIFICATIONS at least once. */
+    fun wasNotificationPermissionDenied(context: Context) =
+            prefs(context).getBoolean(KEY_NOTIF_PERMISSION_DENIED, false)
+
+    fun setNotificationPermissionDenied(context: Context) =
+            prefs(context).edit { putBoolean(KEY_NOTIF_PERMISSION_DENIED, true) }
+
+    fun clearNotificationPermissionDenied(context: Context) =
+            prefs(context).edit { putBoolean(KEY_NOTIF_PERMISSION_DENIED, false) }
 
     fun isBatteryTipShown(context: Context) = prefs(context).getBoolean(KEY_BATTERY_TIP_SHOWN, false)
     fun setBatteryTipShown(context: Context) = prefs(context).edit { putBoolean(KEY_BATTERY_TIP_SHOWN, true) }
