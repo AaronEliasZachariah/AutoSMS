@@ -186,15 +186,17 @@ class SmsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 smsSentSuccessfully = true
                 AppPrefs.recordSuccessfulSend(applicationContext)
             }
-            if (showProgress) {
-                SmsFallbackNotifier.notifySendFinished(
-                        applicationContext,
-                        schedule,
-                        everSent,
-                        failed,
-                        recipients.size
-                )
-            } else if ((schedule.notifyOnSend && everSent.isNotEmpty()) || failed.isNotEmpty()) {
+            val noticePlan = SendNotificationPolicy.planPostSend(
+                    scheduleId = schedule.id,
+                    notifyOnSend = schedule.notifyOnSend,
+                    showProgress = showProgress,
+                    sentCount = everSent.size,
+                    failedCount = failed.size
+            )
+            if (noticePlan.cancelProgress) {
+                SmsFallbackNotifier.cancelSendProgress(applicationContext, schedule.id)
+            }
+            if (noticePlan.noticeKind != FinalNoticeKind.NONE) {
                 SmsFallbackNotifier.notifySent(applicationContext, schedule, everSent, failed)
             }
             if (everSent.isEmpty() && unsent.isEmpty()) Result.failure() else Result.success()

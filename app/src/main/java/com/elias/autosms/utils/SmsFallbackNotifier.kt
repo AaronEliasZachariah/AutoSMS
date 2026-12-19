@@ -18,8 +18,7 @@ import com.elias.autosms.R
 import com.elias.autosms.data.Recipient
 import com.elias.autosms.data.SmsSchedule
 import com.elias.autosms.ui.MainActivity
-import com.elias.autosms.worker.BatchSmsSender
-import com.elias.autosms.worker.SendProgressOutcome
+import com.elias.autosms.worker.SendNotificationPolicy
 
 /**
  * Permission-free fallback used when SEND_SMS is not granted: when a schedule is
@@ -29,12 +28,16 @@ import com.elias.autosms.worker.SendProgressOutcome
 object SmsFallbackNotifier {
     private const val TAG = "SmsFallbackNotifier"
     const val CHANNEL_ID = "tap_to_send"
-    const val SENT_CHANNEL_ID = "sent_confirmations"
-    const val PROGRESS_CHANNEL_ID = "send_progress"
+    const val SENT_CHANNEL_ID = SendNotificationPolicy.SENT_CHANNEL_ID
+    const val PROGRESS_CHANNEL_ID = SendNotificationPolicy.PROGRESS_CHANNEL_ID
     private const val GUIDE_REQUEST_CODE = 0x5A5001
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        // Android 8+ ignores importance upgrades on existing channels, so remove the
+        // old IMPORTANCE_LOW channel and recreate under SENT_CHANNEL_ID (IMPORTANCE_DEFAULT).
+        nm.deleteNotificationChannel(SendNotificationPolicy.LEGACY_SENT_CHANNEL_ID)
         val channel = NotificationChannel(
                 CHANNEL_ID,
                 context.getString(R.string.fallback_channel_name),
@@ -43,7 +46,7 @@ object SmsFallbackNotifier {
         val sentChannel = NotificationChannel(
                 SENT_CHANNEL_ID,
                 context.getString(R.string.sent_channel_name),
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_DEFAULT
         ).apply { description = context.getString(R.string.sent_channel_description) }
         val progressChannel = NotificationChannel(
                 PROGRESS_CHANNEL_ID,
@@ -53,8 +56,7 @@ object SmsFallbackNotifier {
             description = context.getString(R.string.send_progress_channel_description)
             setShowBadge(false)
         }
-        context.getSystemService(NotificationManager::class.java)
-                ?.createNotificationChannels(listOf(channel, sentChannel, progressChannel))
+        nm.createNotificationChannels(listOf(channel, sentChannel, progressChannel))
     }
 
     fun buildComposeIntent(phoneNumber: String, message: String): Intent =
@@ -91,6 +93,7 @@ object SmsFallbackNotifier {
             recipients: List<Recipient> = schedule.recipients(),
             all: List<Recipient> = schedule.recipients()
     ): Boolean {
+        createChannel(context)
         if (!canPostNotifications(context)) {
             Log.w(TAG, "Notifications not allowed; can't show tap-to-send for ${schedule.id}")
             return false
@@ -136,30 +139,51 @@ object SmsFallbackNotifier {
         return posted
     }
 
-    /** Optional confirmation after an automated send (per-schedule "Notify me when sent"). */
+    /** Confirmation after an automated send (per-schedule "Notify me when sent") or failure. */
     fun notifySent(context: Context, schedule: SmsSchedule, sent: List<Recipient>, failed: List<Recipient>) {
-        if (!canPostNotifications(context)) return
-        val failedNames = namesSummary(failed)
-        val title = if (sent.isEmpty()) context.getString(R.string.send_failed_notification_title, failedNames)
-                    else context.getString(R.string.sent_notification_title, namesSummary(sent))
-        val text = if (failed.isEmpty()) schedule.message
-                   else context.getString(R.string.sent_notification_failed, failedNames)
+        createChannel(context)
+        if (!canPostNotifications(context)) {
+            Log.w(TAG, "Notifications not allowed; can't show sent confirmation for ${schedule.id}")
+            return
+        }
+        val failedNames = SendNotificationPolicy.formatNamesSummary(failed.map { it.name })
+        val sentNames = SendNotificationPolicy.formatNamesSummary(sent.map { it.name })
+        val title = if (sent.isEmpty()) {
+            context.getString(R.string.send_failed_notification_title, failedNames)
+        } else {
+            context.getString(R.string.sent_notification_title, sentNames)
+        }
+        val text = if (failed.isEmpty()) {
+            schedule.message
+        } else {
+            context.getString(R.string.sent_notification_failed, failedNames)
+        }
         val open = openMainIntent(context)
         val notification = NotificationCompat.Builder(context, SENT_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_send)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setShowWhen(true)
+                .setWhen(System.currentTimeMillis())
+                .setOngoing(false)
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()
-        post(context, "sent_${schedule.id}", 0, notification)
+        post(
+                context,
+                SendNotificationPolicy.sentTagFor(schedule.id),
+                SendNotificationPolicy.SENT_NOTIFICATION_ID,
+                notification
+        )
     }
 
     /** Quiet ongoing progress notification while dispatching a multi-recipient/group schedule. */
     fun notifySendProgress(context: Context, scheduleId: Long, handedOff: Int, total: Int) {
+        createChannel(context)
         if (!canPostNotifications(context) || total < 2) return
         val progress = handedOff.coerceIn(0, total)
         val notification = NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
@@ -174,49 +198,20 @@ object SmsFallbackNotifier {
                 .setProgress(total, progress, false)
                 .setContentIntent(openMainIntent(context))
                 .build()
-        post(context, progressTagFor(scheduleId), 0, notification)
-    }
-
-    /** Replaces the ongoing multi-recipient progress notification with the final summary. */
-    fun notifySendFinished(
-            context: Context,
-            schedule: SmsSchedule,
-            sent: List<Recipient>,
-            failed: List<Recipient>,
-            total: Int
-    ) {
-        if (!canPostNotifications(context)) return
-        val title = when (BatchSmsSender.classifySendOutcome(sent.size, failed.size, total)) {
-            SendProgressOutcome.CANCEL_ONLY -> {
-                cancelSendProgress(context, schedule.id)
-                return
-            }
-            SendProgressOutcome.ALL_SENT -> context.getString(R.string.send_progress_done_all, total)
-            SendProgressOutcome.PARTIAL_FAILED ->
-                context.getString(R.string.send_progress_done_partial, sent.size, total, failed.size)
-            SendProgressOutcome.PARTIAL_NO_FAILURES ->
-                context.getString(R.string.send_progress_done_some, sent.size, total)
-        }
-        val text = if (failed.isEmpty()) schedule.message
-                   else context.getString(R.string.sent_notification_failed, namesSummary(failed))
-        val notification = NotificationCompat.Builder(context, SENT_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification_send)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .setOngoing(false)
-                .setProgress(0, 0, false)
-                .setAutoCancel(true)
-                .setContentIntent(openMainIntent(context))
-                .build()
-        post(context, progressTagFor(schedule.id), 0, notification)
+        post(
+                context,
+                SendNotificationPolicy.progressTagFor(scheduleId),
+                SendNotificationPolicy.PROGRESS_NOTIFICATION_ID,
+                notification
+        )
     }
 
     /** Removes any active ongoing send-progress notification for [scheduleId]. */
     fun cancelSendProgress(context: Context, scheduleId: Long) {
-        NotificationManagerCompat.from(context).cancel(progressTagFor(scheduleId), 0)
+        NotificationManagerCompat.from(context).cancel(
+                SendNotificationPolicy.progressTagFor(scheduleId),
+                SendNotificationPolicy.PROGRESS_NOTIFICATION_ID
+        )
     }
 
     /**
@@ -224,6 +219,7 @@ object SmsFallbackNotifier {
      * (not gated by "Notify me when sent"): nothing was sent and the user should know.
      */
     fun notifyGroupSkipped(context: Context, schedule: SmsSchedule, groupName: String, deleted: Boolean) {
+        createChannel(context)
         if (!canPostNotifications(context)) return
         val title = context.getString(
                 if (deleted) R.string.group_skipped_deleted_title else R.string.group_skipped_empty_title,
@@ -238,18 +234,12 @@ object SmsFallbackNotifier {
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()
-        post(context, "skipped_${schedule.id}", 0, notification)
-    }
-
-    /** "Ann, Bob, Cy +12" so big groups don't produce a wall of text. */
-    private fun namesSummary(list: List<Recipient>): String {
-        val shown = list.take(3).joinToString(", ") { it.name }
-        return if (list.size > 3) "$shown +${list.size - 3}" else shown
+        post(context, "skipped_${schedule.id}", SendNotificationPolicy.SKIPPED_NOTIFICATION_ID, notification)
     }
 
     private fun post(context: Context, tag: String, id: Int, notification: android.app.Notification): Boolean =
@@ -270,8 +260,6 @@ object SmsFallbackNotifier {
             )
 
     private fun tagFor(scheduleId: Long) = "due_$scheduleId"
-
-    private fun progressTagFor(scheduleId: Long) = "progress_$scheduleId"
 
     // Unique per (schedule, recipient) so PendingIntents don't overwrite each other.
     private fun requestCode(scheduleId: Long, index: Int) = (scheduleId.toInt() shl 12) + index
