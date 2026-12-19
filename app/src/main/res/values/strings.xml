@@ -103,7 +103,7 @@
     <string name="disclosure_not_now_explainer">If you choose Not now, AutoSMS will remind you with a notification when a message is due, and open your SMS app with it ready to send in one tap.</string>
     <string name="disclosure_continue">Continue</string>
     <string name="disclosure_not_now">Not now</string>
-    <string name="disclosure_open_settings_hint">SMS permission is turned off. To allow automatic sending, open Settings › Permissions › SMS and choose Allow.</string>
+    <string name="disclosure_open_settings_hint">Open Settings › Apps › AutoSMS › Permissions › SMS and choose Allow.</string>
 
     <!-- Reminder (tap-to-send) mode banner on the main screen -->
     <string name="reminder_mode_title">Reminder mode</string>
@@ -297,7 +297,7 @@
     <string name="perm_guide_open_settings">Open settings</string>
     <string name="perm_guide_not_now">Not now</string>
     <string name="perm_guide_done">Done</string>
-    <string name="perm_guide_settings_unavailable">Couldn\'t open Settings automatically. Open Settings › Apps › AutoSMS › Permissions › SMS.</string>
+    <string name="perm_guide_settings_unavailable">Open Settings › Apps. Look under App management, Manage apps or Apps if shown. Choose AutoSMS › Permissions › SMS.</string>
     <string name="perm_guide_success_title">Texting is on ✓</string>
     <string name="perm_guide_success_body">Scheduled messages will send automatically from your phone.</string>
     <string name="perm_guide_extras_title">Setup health</string>
@@ -310,7 +310,7 @@
     <string name="perm_guide_extra_notifications_desc">See delivery confirmations and alerts</string>
     <string name="perm_guide_extra_exact_alarms_title">Alarms &amp; reminders</string>
     <string name="perm_guide_extra_exact_alarms_desc">Send at the exact scheduled minute</string>
-    <string name="perm_guide_extra_hibernation_title">Pause app activity if unused</string>
+    <string name="perm_guide_extra_hibernation_title">Pause app activity if unused (or Manage app if unused)</string>
     <string name="perm_guide_extra_hibernation_desc">Keep turned off so long-range schedules stay active</string>
     <string name="perm_guide_extra_battery_title">Unrestricted battery</string>
     <string name="perm_guide_extra_default_sim_title">Default SIM for SMS</string>
@@ -332,17 +332,17 @@
     <!-- OEM headers -->
     <string name="perm_guide_oem_samsung">Steps for Samsung (One UI)</string>
     <string name="perm_guide_oem_xiaomi">Steps for Xiaomi (MIUI / HyperOS)</string>
-    <string name="perm_guide_oem_oppo">Steps for Oppo (ColorOS)</string>
+    <string name="perm_guide_oem_oppo">Steps for OPPO / realme (ColorOS / realme UI)</string>
     <string name="perm_guide_oem_oneplus">Steps for OnePlus (OxygenOS)</string>
-    <string name="perm_guide_oem_vivo">Steps for Vivo (FuntouchOS)</string>
-    <string name="perm_guide_oem_huawei_honor">Steps for Huawei / Honor</string>
+    <string name="perm_guide_oem_vivo">Steps for vivo / iQOO (Funtouch OS / OriginOS)</string>
+    <string name="perm_guide_oem_huawei_honor">Steps for Huawei / Honor (EMUI / MagicOS)</string>
     <string name="perm_guide_oem_pixel">Steps for Pixel</string>
     <string name="perm_guide_oem_motorola">Steps for Motorola</string>
     <string name="perm_guide_oem_generic">Steps in Settings</string>
 
     <!-- OEM SMS permission steps -->
     <string name="perm_guide_step_open_settings">Tap Open settings below.</string>
-    <string name="perm_guide_step_restricted_overflow">Tap ⋮ in the top-right corner › Allow restricted settings (confirm with your lock screen).</string>
+    <string name="perm_guide_step_restricted_overflow">On App info, tap ⋮ or scroll down. Choose Allow restricted settings if shown and confirm.</string>
     <string name="perm_guide_step_restricted_xiaomi">Scroll to the bottom of App info and tap Allow restricted settings (or tap ⋮ top-right if shown), then confirm.</string>
     <string name="perm_guide_step_restricted_huawei">Tap ⋮ (or More) in the top-right corner › Allow restricted settings if shown.</string>
     <string name="perm_guide_step_restricted_generic">Tap ⋮ in the top-right corner (or scroll down) › Allow restricted settings if shown.</string>
@@ -351,15 +351,17 @@
     <string name="perm_guide_step_return">Return to AutoSMS — texting turns on automatically.</string>
 
     <!-- OEM tips -->
-    <string name="perm_guide_tip_restricted_retry">Don\'t see \"Allow restricted settings\"? Tap Permissions › SMS once, go back, then tap ⋮ again.</string>
-    <string name="perm_guide_tip_xiaomi_other">Tip: on some Xiaomi/Redmi phones, also check Other permissions › Send SMS.</string>
+    <string name="perm_guide_tip_restricted_retry">If the option is missing, try Permissions › SMS once. Go back, tap ⋮ or scroll down, allow restricted settings, then choose Permissions › SMS › Allow.</string>
+    <string name="perm_guide_tip_xiaomi_other">On some Xiaomi and Redmi phones, also check Other permissions › Service SMS.</string>
 
     <!-- OEM battery hints -->
-    <string name="perm_guide_battery_samsung">Choose Battery › Unrestricted, and add AutoSMS to Never sleeping apps.</string>
-    <string name="perm_guide_battery_xiaomi">Set Battery saver › No restrictions, and enable Autostart.</string>
-    <string name="perm_guide_battery_oppo_oneplus">Allow background activity / Unrestricted, and enable Auto-launch.</string>
-    <string name="perm_guide_battery_vivo">Choose Battery › Unrestricted, and enable Autostart.</string>
-    <string name="perm_guide_battery_huawei_honor">Under App launch, manage manually (auto-launch &amp; background).</string>
-    <string name="perm_guide_battery_generic">Choose Unrestricted or Don\'t optimize.</string>
+    <string name="perm_guide_battery_samsung">Tap Allow. In App info › Battery, choose Unrestricted. If texts are late, add AutoSMS to Settings › Battery › Background usage limits › Never sleeping apps.</string>
+    <string name="perm_guide_battery_xiaomi">Tap Allow. In App info › Battery saver / Battery / Power, choose No restrictions. Turn on Autostart in App info or Settings › Apps › Background autostart.</string>
+    <string name="perm_guide_battery_oppo_oneplus">Tap Allow. In App info › Battery usage, turn on Allow background activity and choose Don\'t optimise. Check Settings › Apps › Auto launch if shown.</string>
+    <string name="perm_guide_battery_vivo">Tap Allow. In Battery settings, allow high background power use. Check i Manager › Apps for Autostart if shown.</string>
+    <string name="perm_guide_battery_huawei_honor">Tap Allow. In Settings › Apps › App launch › AutoSMS, turn off Manage automatically. Enable Auto-launch, Secondary launch and Run in background.</string>
+    <string name="perm_guide_battery_generic">Tap Allow. In App info › Battery, choose Unrestricted if shown.</string>
     <string name="perm_guide_test_sms_scheduled">Test scheduled. You can cancel it in the list.</string>
+    <string name="perm_guide_battery_motorola">Tap Allow. In Settings › Battery › Manage background apps › AutoSMS, choose Always allow if shown. Some models also have Battery › Auto launch management.</string>
+    <string name="perm_guide_tip_xiaomi_retry">Try App permissions › SMS once. Go back and scroll down in App info to allow restricted settings, then choose App permissions › SMS › Allow.</string>
 </resources>

@@ -361,7 +361,10 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
             b.textTips.visibility = View.GONE
         } else {
             b.textTips.visibility = View.VISIBLE
-            b.textTips.text = plan.tips.joinToString("\n") { getString(OemGuideStrings.tipText(it)) }
+            b.textTips.text = plan.tips.joinToString("\n") { if (it == com.elias.autosms.utils.SmsTipKey.RESTRICTED_TRY_SMS_FIRST &&
+                        plan.oem == com.elias.autosms.utils.OemFamily.XIAOMI)
+                    getString(R.string.perm_guide_tip_xiaomi_retry)
+                else getString(OemGuideStrings.tipText(it)) }
         }
     }
 

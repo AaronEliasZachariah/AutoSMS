@@ -128,6 +128,7 @@ object OemGuideStrings {
                 BatteryHintKey.OPPO_ONEPLUS -> R.string.perm_guide_battery_oppo_oneplus
                 BatteryHintKey.VIVO -> R.string.perm_guide_battery_vivo
                 BatteryHintKey.HUAWEI_HONOR -> R.string.perm_guide_battery_huawei_honor
+                BatteryHintKey.MOTOROLA -> R.string.perm_guide_battery_motorola
                 BatteryHintKey.GENERIC -> R.string.perm_guide_battery_generic
             }
 }

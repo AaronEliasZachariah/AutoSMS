@@ -32,6 +32,7 @@ enum class BatteryHintKey {
     SAMSUNG,
     XIAOMI,
     OPPO_ONEPLUS,
+    MOTOROLA,
     VIVO,
     HUAWEI_HONOR,
     GENERIC
@@ -75,7 +76,8 @@ object OemPermissionGuide {
                 OemFamily.OPPO, OemFamily.ONEPLUS -> BatteryHintKey.OPPO_ONEPLUS
                 OemFamily.VIVO -> BatteryHintKey.VIVO
                 OemFamily.HUAWEI_HONOR -> BatteryHintKey.HUAWEI_HONOR
-                OemFamily.PIXEL, OemFamily.MOTOROLA, OemFamily.GENERIC -> BatteryHintKey.GENERIC
+                OemFamily.MOTOROLA -> BatteryHintKey.MOTOROLA
+                OemFamily.PIXEL, OemFamily.GENERIC -> BatteryHintKey.GENERIC
             }
 
     fun buildSmsGuide(

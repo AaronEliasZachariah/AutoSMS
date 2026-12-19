@@ -121,7 +121,7 @@ class OemPermissionGuideTest {
         assertEquals(BatteryHintKey.VIVO, OemPermissionGuide.batteryHintFor(OemFamily.VIVO))
         assertEquals(BatteryHintKey.HUAWEI_HONOR, OemPermissionGuide.batteryHintFor(OemFamily.HUAWEI_HONOR))
         assertEquals(BatteryHintKey.GENERIC, OemPermissionGuide.batteryHintFor(OemFamily.PIXEL))
-        assertEquals(BatteryHintKey.GENERIC, OemPermissionGuide.batteryHintFor(OemFamily.MOTOROLA))
+        assertEquals(BatteryHintKey.MOTOROLA, OemPermissionGuide.batteryHintFor(OemFamily.MOTOROLA))
         assertEquals(BatteryHintKey.GENERIC, OemPermissionGuide.batteryHintFor(OemFamily.GENERIC))
     }
 }
