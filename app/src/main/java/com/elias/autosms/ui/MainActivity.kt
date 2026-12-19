@@ -158,6 +158,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean =
             when (item.itemId) {
+                R.id.action_groups -> {
+                    startActivity(GroupsActivity.intent(this))
+                    true
+                }
                 R.id.action_rate -> {
                     ReviewPrompter.showManual(this)
                     true

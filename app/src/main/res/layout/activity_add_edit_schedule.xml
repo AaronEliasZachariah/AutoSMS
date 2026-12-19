@@ -62,44 +62,25 @@
                         android:text="@string/send_to_group" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
-                <!-- Shown only when the user has NO saved groups: "Choose group" above is greyed out and non-clickable. -->
-                <LinearLayout
-                    android:id="@+id/layoutNoGroupsCta"
-                    android:layout_width="match_parent"
+                <!-- Shown only when the user has NO saved groups: "Choose group" stays greyed out and non-clickable. -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/buttonCreateGroupLink"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
-                    android:background="@drawable/bg_rounded_info"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="14dp"
-                    android:paddingTop="10dp"
-                    android:paddingEnd="10dp"
-                    android:paddingBottom="10dp"
-                    android:visibility="gone">
+                    android:layout_gravity="end"
+                    android:layout_marginTop="-8dp"
+                    android:layout_marginBottom="4dp"
+                    android:minHeight="36dp"
+                    android:paddingStart="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="2dp"
+                    android:text="@string/create_a_group_link"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
 
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="10dp"
-                        android:layout_weight="1"
-                        android:text="@string/group_info_no_groups"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?attr/colorOnSecondaryContainer" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/buttonCreateFirstGroup"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:minHeight="40dp"
-                        android:text="@string/group_create"
-                        android:textSize="13sp"
-                        app:cornerRadius="20dp"
-                        app:icon="@drawable/ic_group"
-                        app:iconSize="18dp" />
-                </LinearLayout>
-
-                <!-- Group mode: pick or create/edit a saved group inline; members are looked up at send time. -->
+                <!-- Group mode: pick a saved group; members are looked up at send time. -->
                 <LinearLayout
                     android:id="@+id/layoutGroupSection"
                     android:layout_width="match_parent"
@@ -185,34 +166,6 @@
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp"
                         android:visibility="gone" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:orientation="horizontal">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/buttonEditGroup"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="8dp"
-                            android:text="@string/group_edit"
-                            app:cornerRadius="20dp"
-                            app:icon="@drawable/ic_edit"
-                            app:iconSize="18dp" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/buttonCreateGroup"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/group_create"
-                            app:cornerRadius="20dp"
-                            app:icon="@drawable/ic_add"
-                            app:iconSize="18dp" />
-                    </LinearLayout>
                 </LinearLayout>
 
                 <LinearLayout

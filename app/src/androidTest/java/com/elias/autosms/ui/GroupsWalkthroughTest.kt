@@ -49,10 +49,10 @@ import java.util.Calendar
 import com.google.android.material.R as MR
 
 /**
- * Walks the inline Groups feature end to end on a real UI: Main -> Add schedule -> verify
- * "Choose group" is disabled with no groups -> "Create group" sheet -> add two members ->
- * save -> group auto-selected -> save schedule -> list shows the group chip -> open Edit ->
- * delete group -> group list empty. Pauses between steps keep a recorded video watchable.
+ * Walks the Groups feature end to end on a real UI: Main -> Add schedule -> verify
+ * "Choose group" is disabled with no groups -> tap "Create a group" link -> GroupsActivity ->
+ * New group sheet -> add two members -> save -> return to schedule with group auto-selected ->
+ * save schedule -> list shows the group chip -> open Groups from menu -> delete group -> empty.
  */
 @RunWith(AndroidJUnit4::class)
 class GroupsWalkthroughTest {
@@ -130,16 +130,19 @@ class GroupsWalkthroughTest {
         pause()
         dismissStartupPrompts()
 
-        // New schedule -> verify "Choose group" is disabled when no groups exist.
+        // New schedule -> verify "Choose group" is disabled with the small link shown.
         eventually { onView(withId(R.id.fabAdd)).check(matches(isDisplayed())) }
         onView(withId(R.id.fabAdd)).perform(click())
         pause()
-        eventually { onView(withId(R.id.buttonCreateFirstGroup)).check(matches(isDisplayed())) }
+        eventually { onView(withId(R.id.buttonCreateGroupLink)).check(matches(isDisplayed())) }
         onView(withId(R.id.buttonSendGroup)).check(matches(not(isEnabled())))
         pause()
 
-        // Create group inline via the bottom sheet.
-        scrollAndClick(R.id.buttonCreateFirstGroup)
+        // Tap "Create a group" -> opens GroupsActivity -> create group via editor sheet.
+        scrollAndClick(R.id.buttonCreateGroupLink)
+        pause()
+        eventually { onView(withId(R.id.fabAddGroup)).check(matches(isDisplayed())) }
+        onView(withId(R.id.fabAddGroup)).perform(click())
         pause()
         onView(withId(R.id.editSheetGroupName)).inRoot(isDialog()).perform(replaceText(groupName), closeSoftKeyboard())
         pause()
@@ -157,7 +160,10 @@ class GroupsWalkthroughTest {
         onView(withId(R.id.buttonSheetSave)).inRoot(isDialog()).perform(click())
         pause()
 
-        // Group is auto-selected and "Choose group" is now enabled.
+        // Return to Add/Edit schedule; newly created group is auto-selected.
+        eventually { onView(allOf(withId(R.id.textGroupName), withText(groupName))).check(matches(isDisplayed())) }
+        device.pressBack()
+        pause()
         eventually { onView(withId(R.id.textSelectedGroupName)).check(matches(withText(groupName))) }
         onView(withId(R.id.buttonSendGroup)).check(matches(isEnabled()))
         pause()
@@ -178,13 +184,11 @@ class GroupsWalkthroughTest {
         onView(withText(message)).check(matches(isDisplayed()))
         pause()
 
-        // Open the schedule editor and delete the group inline.
-        onView(withId(R.id.buttonEdit)).perform(click())
+        // Open Groups from main menu and delete the group.
+        onView(withId(R.id.action_groups)).perform(click())
         pause()
-        scrollAndClick(R.id.buttonEditGroup)
-        pause()
-        eventually { onView(withId(R.id.buttonSheetDelete)).inRoot(isDialog()).check(matches(isDisplayed())) }
-        onView(withId(R.id.buttonSheetDelete)).inRoot(isDialog()).perform(click())
+        eventually { onView(withId(R.id.buttonDelete)).check(matches(isDisplayed())) }
+        onView(withId(R.id.buttonDelete)).perform(click())
         pause()
         eventually { onView(withText(R.string.delete_button)).inRoot(isDialog()).check(matches(isDisplayed())) }
         onView(withText(R.string.delete_button)).inRoot(isDialog()).perform(click())
@@ -192,8 +196,7 @@ class GroupsWalkthroughTest {
         val toastSeen = device.wait(Until.hasObject(By.text("Group deleted")), 3000) == true
         Log.i(TAG, "'Group deleted' toast seen: $toastSeen")
         pause()
-        eventually { onView(withId(R.id.buttonCreateFirstGroup)).check(matches(isDisplayed())) }
-        onView(withId(R.id.buttonSendGroup)).check(matches(not(isEnabled())))
+        eventually { onView(withId(R.id.emptyView)).check(matches(isDisplayed())) }
         val left = runBlocking {
             SmsScheduleDatabase.getDatabase(instrumentation.targetContext).groupDao().getGroupsWithCount()
         }

@@ -160,6 +160,12 @@
     <string name="group_skipped_deleted_text">Edit this schedule and choose another group, or delete the schedule.</string>
 
     <!-- Groups -->
+    <string name="groups_menu">Groups</string>
+    <string name="groups_title">Groups</string>
+    <string name="groups_fab_add">New group</string>
+    <string name="groups_empty_title">No groups yet</string>
+    <string name="groups_empty_subtitle">Create a group to text several people at once.</string>
+    <string name="create_a_group_link">Create a group</string>
     <string name="group_name_hint">Group name</string>
     <string name="group_name_required">Enter a group name</string>
     <string name="group_colour_label">Colour</string>
