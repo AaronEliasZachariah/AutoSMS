@@ -222,4 +222,73 @@
     <string name="menu_feedback">Send feedback</string>
     <string name="no_email_app">No email app found. You can write to %1$s</string>
     <string name="no_app_to_open_link">No app found to open the Play Store</string>
+
+    <!-- Texting off banner -->
+    <string name="sms_off_banner_title">Texting is off</string>
+    <string name="sms_off_banner_body">Texting is off, scheduled messages can\'t send.</string>
+    <string name="sms_off_banner_fix">Fix it</string>
+    <string name="dismiss">Dismiss</string>
+
+    <!-- Fallback notification permission prompt -->
+    <string name="fallback_notification_turn_on_texting">Turn on texting</string>
+    <string name="fallback_notification_subtext">Texting is off • Turn on texting</string>
+
+    <!-- Turn on texting guided bottom sheet -->
+    <string name="perm_guide_title">Turn on texting</string>
+    <string name="perm_guide_subtitle">Allow AutoSMS to send your scheduled texts automatically.</string>
+    <string name="perm_guide_why_title">Why we need this</string>
+    <string name="perm_guide_why_body">Texts are sent from your own number on your phone. Nothing is ever uploaded — AutoSMS has no servers and no internet access.</string>
+    <string name="perm_guide_why_short">Why we need this: texts are sent from your own number on your phone; nothing is uploaded.</string>
+    <string name="perm_guide_allow_cta">Allow texting</string>
+    <string name="perm_guide_try_again">Try again</string>
+    <string name="perm_guide_show_steps">Show Settings steps</string>
+    <string name="perm_guide_retry_hint">AutoSMS needs SMS permission to send texts on schedule. Try again or follow the Settings steps below.</string>
+    <string name="perm_guide_restricted_explainer">Android blocks SMS for apps installed outside Google Play until you allow restricted settings.</string>
+    <string name="perm_guide_open_settings">Open settings</string>
+    <string name="perm_guide_not_now">Not now</string>
+    <string name="perm_guide_done">Done</string>
+    <string name="perm_guide_settings_unavailable">Couldn\'t open Settings automatically. Open Settings › Apps › AutoSMS › Permissions › SMS.</string>
+    <string name="perm_guide_success_title">Texting is on ✓</string>
+    <string name="perm_guide_success_body">Scheduled messages will send automatically from your phone.</string>
+    <string name="perm_guide_extras_title">Optional: keep messages on time</string>
+    <string name="perm_guide_extra_notifications_title">Notifications</string>
+    <string name="perm_guide_extra_notifications_desc">See delivery confirmations and alerts</string>
+    <string name="perm_guide_extra_exact_alarms_title">Alarms &amp; reminders</string>
+    <string name="perm_guide_extra_exact_alarms_desc">Send at the exact scheduled minute</string>
+    <string name="perm_guide_extra_battery_title">Unrestricted battery</string>
+    <string name="perm_guide_extra_action_allow">Allow</string>
+    <string name="perm_guide_extra_action_open">Open</string>
+
+    <!-- OEM headers -->
+    <string name="perm_guide_oem_samsung">Steps for Samsung (One UI)</string>
+    <string name="perm_guide_oem_xiaomi">Steps for Xiaomi (MIUI / HyperOS)</string>
+    <string name="perm_guide_oem_oppo">Steps for Oppo (ColorOS)</string>
+    <string name="perm_guide_oem_oneplus">Steps for OnePlus (OxygenOS)</string>
+    <string name="perm_guide_oem_vivo">Steps for Vivo (FuntouchOS)</string>
+    <string name="perm_guide_oem_huawei_honor">Steps for Huawei / Honor</string>
+    <string name="perm_guide_oem_pixel">Steps for Pixel</string>
+    <string name="perm_guide_oem_motorola">Steps for Motorola</string>
+    <string name="perm_guide_oem_generic">Steps in Settings</string>
+
+    <!-- OEM SMS permission steps -->
+    <string name="perm_guide_step_open_settings">Tap Open settings below.</string>
+    <string name="perm_guide_step_restricted_overflow">Tap ⋮ in the top-right corner › Allow restricted settings (confirm with your lock screen).</string>
+    <string name="perm_guide_step_restricted_xiaomi">Scroll to the bottom of App info and tap Allow restricted settings (or tap ⋮ top-right if shown), then confirm.</string>
+    <string name="perm_guide_step_restricted_huawei">Tap ⋮ (or More) in the top-right corner › Allow restricted settings if shown.</string>
+    <string name="perm_guide_step_restricted_generic">Tap ⋮ in the top-right corner (or scroll down) › Allow restricted settings if shown.</string>
+    <string name="perm_guide_step_allow_sms">Tap Permissions › SMS › Allow.</string>
+    <string name="perm_guide_step_allow_sms_xiaomi">Tap App permissions › SMS › Allow.</string>
+    <string name="perm_guide_step_return">Return to AutoSMS — texting turns on automatically.</string>
+
+    <!-- OEM tips -->
+    <string name="perm_guide_tip_restricted_retry">Don\'t see \"Allow restricted settings\"? Tap Permissions › SMS once, go back, then tap ⋮ again.</string>
+    <string name="perm_guide_tip_xiaomi_other">Tip: on some Xiaomi/Redmi phones, also check Other permissions › Send SMS.</string>
+
+    <!-- OEM battery hints -->
+    <string name="perm_guide_battery_samsung">Find AutoSMS and choose Battery › Unrestricted.</string>
+    <string name="perm_guide_battery_xiaomi">Find AutoSMS and set Battery saver › No restrictions.</string>
+    <string name="perm_guide_battery_oppo_oneplus">Find AutoSMS and allow background activity / Unrestricted.</string>
+    <string name="perm_guide_battery_vivo">Find AutoSMS and choose Battery › Unrestricted.</string>
+    <string name="perm_guide_battery_huawei_honor">Find AutoSMS under App launch and manage manually.</string>
+    <string name="perm_guide_battery_generic">Find AutoSMS and choose Unrestricted or Don\'t optimize.</string>
 </resources>
