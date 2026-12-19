@@ -17,8 +17,8 @@ android {
         // setAndAllowWhileIdle and the battery-optimisation screen without API guards.
         minSdk = 24
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.9"
+        versionCode = 12
+        versionName = "1.9.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
