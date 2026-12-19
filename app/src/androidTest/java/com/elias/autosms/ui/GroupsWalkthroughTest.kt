@@ -231,8 +231,7 @@ class GroupsWalkthroughTest {
 
     /**
      * Opens the real Material time picker, sets now + 2 hours through its public API
-     * (setHour/setMinute, independent of the picker's internal layout and clock/keyboard
-     * mode), then confirms with its OK button. Verifies the screen shows the chosen time.
+     * and selects the period on a 12-hour clock. Confirm with OK and check the local label.
      */
     private fun setFutureTime() {
         val target = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 2) }
@@ -251,9 +250,17 @@ class GroupsWalkthroughTest {
             }
             checkNotNull(picker) { "time picker not shown" }
         }
+        val use24Hour = android.text.format.DateFormat.is24HourFormat(activity)
         instrumentation.runOnMainSync {
-            picker!!.setHour(h24)
+            picker!!.setHour(if (use24Hour) h24 else h24 % 12)
             picker!!.setMinute(minute)
+        }
+        // MaterialTimePicker.setHour preserves the active period on a 12-hour clock.
+        // Tap AM/PM as a person would, including when the target crosses midnight.
+        if (!use24Hour) {
+            val period = if (h24 < 12) MR.id.material_clock_period_am_button
+                         else MR.id.material_clock_period_pm_button
+            onView(withId(period)).inRoot(isDialog()).perform(click())
         }
         pause()
         onView(withText(MR.string.mtrl_timepicker_confirm)).inRoot(isDialog()).perform(click())
