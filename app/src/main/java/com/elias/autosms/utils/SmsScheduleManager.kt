@@ -235,7 +235,7 @@ class SmsScheduleManager(private val context: Context) {
                 val infos =
                         WorkManager.getInstance(context)
                                 .getWorkInfosForUniqueWork("sms_work_$scheduleId")
-                                .get()
+                                .get(5, java.util.concurrent.TimeUnit.SECONDS)
                 infos.any {
                     it.state == WorkInfo.State.ENQUEUED ||
                             it.state == WorkInfo.State.RUNNING ||

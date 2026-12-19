@@ -847,4 +847,12 @@ class SmsDeliveryPolicyTest {
             // Expected
         }
     }
+
+    @Test fun delayedWorkCannotSendEditedOneOffOrOvertakeNewerRun() {
+        assertTrue(SmsDeliveryPolicy.staleRun(100, 200, 100, false))
+        assertTrue(SmsDeliveryPolicy.staleRun(100, 0, 0, false))
+        assertFalse(SmsDeliveryPolicy.staleRun(100, 100, 100, false))
+        assertFalse(SmsDeliveryPolicy.staleRun(100, 200, 100, true))
+        assertTrue(SmsDeliveryPolicy.staleRun(100, 300, 200, true))
+    }
 }

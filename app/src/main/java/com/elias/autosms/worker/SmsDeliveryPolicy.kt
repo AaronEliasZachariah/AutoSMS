@@ -130,6 +130,9 @@ object SmsDeliveryPolicy {
                 else -> ExistingWorkDecision.PROCEED
             }
 
+    fun staleRun(slot: Long, stored: Long, fired: Long, recurring: Boolean): Boolean =
+            slot > 0 && (if (recurring) fired > slot else stored != slot)
+
     fun shouldCancelDirectBackstop(outcome: SendRunOutcome): Boolean =
             outcome != SendRunOutcome.RETRY_SCHEDULED && outcome != SendRunOutcome.CANCELLED
 

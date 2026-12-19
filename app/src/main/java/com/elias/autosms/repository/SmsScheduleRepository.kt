@@ -128,6 +128,12 @@ class SmsScheduleRepository(private val context: Context) {
                                 wasInexactAlarm = wasInexact
                         )
 
+                if (wasInexact && !isInFlight && !hasPendingWork && storedAlarmTime > 0 &&
+                        storedAlarmTime < now && firedAlarmTime != storedAlarmTime &&
+                        (action == RescheduleAction.DISABLE_ONE_OFF || action == RescheduleAction.REARM_ONLY)) {
+                    com.elias.autosms.utils.SmsFallbackNotifier.notifySkippedLateInexact(
+                            context, schedule, (now - storedAlarmTime) / 60_000L)
+                }
                 when (action) {
                     RescheduleAction.NO_OP -> Unit
                     RescheduleAction.REARM_ONLY -> {
@@ -166,7 +172,7 @@ class SmsScheduleRepository(private val context: Context) {
         }
     }
 
-    private fun enqueueCatchUpWorker(
+    private suspend fun enqueueCatchUpWorker(
             schedule: SmsSchedule,
             missedTime: Long,
             wasInexact: Boolean
@@ -180,7 +186,7 @@ class SmsScheduleRepository(private val context: Context) {
         // KEEP: if WorkManager already has a surviving job for this schedule
         // (e.g. alarm fired right before shutdown), don't duplicate it.
         // skipLatenessCheck = true because we already verified the cutoff above.
-        SmsWorker.enqueueImmediate(
+        val operation = SmsWorker.enqueueImmediate(
                 context = context,
                 scheduleId = schedule.id,
                 contactName = schedule.contactName,
@@ -192,6 +198,7 @@ class SmsScheduleRepository(private val context: Context) {
                 skipLatenessCheck = true
         )
 
+        check(SmsWorker.awaitOperation(operation))
         Log.d("SmsScheduleRepository",
                 "Enqueued catch-up send for ${schedule.id} (${schedule.contactName})")
     }

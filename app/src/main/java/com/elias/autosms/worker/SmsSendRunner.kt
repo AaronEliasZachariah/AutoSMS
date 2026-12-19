@@ -1,5 +1,7 @@
 package com.elias.autosms.worker
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -39,7 +41,27 @@ object SmsSendRunner {
             val outcome: SendRunOutcome
     )
 
+    // Direct alarms and WorkManager can cross between inspection and REPLACE.
+    // Serialize progress reads and radio dispatch for each schedule in this process.
+    private val dispatchLocks = Array(64) { Mutex() }
+
     suspend fun execute(
+            context: Context,
+            scheduleId: Long,
+            scheduledTime: Long,
+            wasInexactAlarm: Boolean,
+            sendRunId: String,
+            attemptIndex: Int,
+            firstAttemptTime: Long,
+            skipInitialLatenessCheck: Boolean,
+            callbackTimeoutMs: Long,
+            fromWorker: Boolean
+    ): SendExecutionResult = dispatchLocks[scheduleId.toInt() and 63].withLock {
+        executeLocked(context, scheduleId, scheduledTime, wasInexactAlarm, sendRunId,
+                attemptIndex, firstAttemptTime, skipInitialLatenessCheck, callbackTimeoutMs, fromWorker)
+    }
+
+    private suspend fun executeLocked(
             context: Context,
             scheduleId: Long,
             scheduledTime: Long,
@@ -75,6 +97,13 @@ object SmsSendRunner {
                 Log.d(TAG, "Schedule $scheduleId is disabled or deleted, skipping")
                 clearProgress(appContext, scheduleId)
                 outcome = SendRunOutcome.SKIPPED_LATE
+                return SendExecutionResult(ListenableWorker.Result.success(), outcome)
+            }
+
+            if (SmsDeliveryPolicy.staleRun(scheduledTime,
+                            smsScheduleManager.getStoredAlarmTime(scheduleId),
+                            smsScheduleManager.getFiredAlarmTime(scheduleId), schedule.isRecurring)) {
+                outcome = SendRunOutcome.CANCELLED
                 return SendExecutionResult(ListenableWorker.Result.success(), outcome)
             }
 
@@ -295,7 +324,7 @@ object SmsSendRunner {
                                 existingWorkPolicy = ExistingWorkPolicy.REPLACE,
                                 skipLatenessCheck = true
                         )
-                SmsWorker.awaitOperation(op)
+                check(SmsWorker.awaitOperation(op))
                 outcome = SendRunOutcome.RETRY_SCHEDULED
                 return SendExecutionResult(ListenableWorker.Result.success(), outcome)
             }
@@ -462,7 +491,7 @@ object SmsSendRunner {
                                         if (fromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE
                                         else ExistingWorkPolicy.REPLACE
                         )
-                if (!fromWorker) SmsWorker.awaitOperation(op)
+                check(SmsWorker.awaitOperation(op))
                 Log.d(
                         TAG,
                         "Schedule $scheduleId: chunk done (${chunk.size} sent/attempted, " +
@@ -490,7 +519,7 @@ object SmsSendRunner {
                                         if (fromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE
                                         else ExistingWorkPolicy.REPLACE
                         )
-                if (!fromWorker) SmsWorker.awaitOperation(op)
+                check(SmsWorker.awaitOperation(op))
                 Log.w(
                         TAG,
                         "Schedule $scheduleId: ${failed.size} recipient(s) failed " +
@@ -618,7 +647,10 @@ object SmsSendRunner {
                                         if (fromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE
                                         else ExistingWorkPolicy.REPLACE
                         )
-                if (!fromWorker) SmsWorker.awaitOperation(op)
+                if (!SmsWorker.awaitOperation(op)) {
+                    outcome = SendRunOutcome.RETRY_SCHEDULED
+                    return SendExecutionResult(ListenableWorker.Result.retry(), outcome)
+                }
                 outcome = SendRunOutcome.RETRY_SCHEDULED
                 SendExecutionResult(ListenableWorker.Result.success(), outcome)
             } else {

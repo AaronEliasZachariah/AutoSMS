@@ -82,7 +82,10 @@ class AlarmReceiver : BroadcastReceiver() {
             var latenessChecked = false
             try {
                 val scheduleManager = SmsScheduleManager(appContext)
-                scheduleManager.markAlarmFired(scheduleId, scheduledTime)
+                // A broadcast queued before an edit must never send the edited content.
+                if (scheduledTime > 0 && scheduleManager.getStoredAlarmTime(scheduleId) != scheduledTime) {
+                    return@launch
+                }
                 effectiveInexact = wasInexactAlarm || !scheduleManager.canScheduleExact()
 
                 val database = SmsScheduleDatabase.getDatabase(appContext)
@@ -94,12 +97,16 @@ class AlarmReceiver : BroadcastReceiver() {
                     return@launch
                 }
 
-                if (schedule.isRecurring) {
-                    scheduleManager.scheduleRepeatingWork(
-                            schedule,
-                            isRescheduleForNextInterval = true,
-                            previousScheduledTime = scheduledTime
-                    )
+                fun advance() {
+                    scheduleManager.markAlarmFired(scheduleId, scheduledTime)
+                    if (schedule.isRecurring) {
+                        scheduleManager.scheduleRepeatingWork(
+                                schedule,
+                                isRescheduleForNextInterval = true,
+                                previousScheduledTime = scheduledTime
+                        )
+                    }
+
                 }
 
                 if (scheduledTime > 0L) {
@@ -122,6 +129,7 @@ class AlarmReceiver : BroadcastReceiver() {
                         if (SmsDeliveryPolicy.shouldNotifyInexactLateSkip(decision, effectiveInexact)) {
                             SmsFallbackNotifier.notifySkippedLateInexact(appContext, schedule, diffMinutes)
                         }
+                        advance()
                         val storedAlarmTime = scheduleManager.getStoredAlarmTime(scheduleId)
                         if (SmsDeliveryPolicy.shouldDisableOneOffAfterRun(
                                         isRecurring = schedule.isRecurring,
@@ -185,7 +193,9 @@ class AlarmReceiver : BroadcastReceiver() {
                                     existingWorkPolicy = ExistingWorkPolicy.REPLACE,
                                     skipLatenessCheck = true
                             )
-                    SmsWorker.awaitOperation(backstop.operation)
+                    // Leave the original slot recoverable until WorkManager confirms persistence.
+                    check(SmsWorker.awaitOperation(backstop.operation))
+                    advance()
                     val execution =
                             SmsSendRunner.execute(
                                     context = appContext,
@@ -220,7 +230,8 @@ class AlarmReceiver : BroadcastReceiver() {
                                     existingWorkPolicy = ExistingWorkPolicy.REPLACE,
                                     skipLatenessCheck = latenessChecked
                             )
-                    SmsWorker.awaitOperation(op)
+                    check(SmsWorker.awaitOperation(op))
+                    advance()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -238,7 +249,9 @@ class AlarmReceiver : BroadcastReceiver() {
                                 existingWorkPolicy = ExistingWorkPolicy.REPLACE,
                                 skipLatenessCheck = latenessChecked
                         )
-                SmsWorker.awaitOperation(op)
+                if (!SmsWorker.awaitOperation(op)) {
+                    Log.e(TAG, "Could not confirm fallback for schedule $scheduleId")
+                }
             } finally {
                 unmarkInFlight(scheduleId)
                 try {
