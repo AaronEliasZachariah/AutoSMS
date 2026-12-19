@@ -145,11 +145,11 @@ class PermissionHealthTest {
                         installerPackage = null
                 )
         )
-        // Non-store installers on API 33+: restricted likely.
+        listOf(null, "", "   ", "com.android.shell", "com.sec.android.app.samsungapps",
+                "com.hihonor.appmarket", "com.xiaomi.market").forEach {
+            assertFalse(PermissionHealth.isRestrictedSettingsLikely(35, false, it))
+        }
         listOf(
-                null,
-                "",
-                "   ",
                 "com.google.android.packageinstaller",
                 "com.samsung.android.packageinstaller"
         ).forEach { installer ->
@@ -172,7 +172,7 @@ class PermissionHealthTest {
                         smsGranted = false,
                         smsWasDeniedBefore = false,
                         shouldShowSmsRationale = false,
-                        installerPackage = null
+                        installerPackage = "com.google.android.packageinstaller"
                 )
         )
         assertTrue(beforeAsk.isRestrictedSettingsLikely)
@@ -185,7 +185,7 @@ class PermissionHealthTest {
                             smsGranted = false,
                             smsWasDeniedBefore = true,
                             shouldShowSmsRationale = false,
-                            installerPackage = null
+                            installerPackage = "com.google.android.packageinstaller"
                     )
             )
         }

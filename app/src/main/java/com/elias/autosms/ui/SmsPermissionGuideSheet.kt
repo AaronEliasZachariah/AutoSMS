@@ -25,6 +25,7 @@ import com.elias.autosms.databinding.ItemPermissionStepBinding
 import com.elias.autosms.databinding.SheetSmsPermissionGuideBinding
 import com.elias.autosms.utils.AppPrefs
 import com.elias.autosms.utils.HibernationStatus
+import com.elias.autosms.utils.OemFamily
 import com.elias.autosms.utils.OemGuideStrings
 import com.elias.autosms.utils.OemPermissionGuide
 import com.elias.autosms.utils.PermissionHealth
@@ -69,7 +70,7 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
                     val act = activity
                     if (act != null) {
                         val health = PermissionHealth.inspect(act, hibernationStatus)
-                        if (health.isSmsPermanentlyDenied || health.isRestrictedSettingsLikely) {
+                        if (health.isSmsPermanentlyDenied) {
                             showManualSteps = true
                         } else {
                             softDeniedOnce = true
@@ -357,6 +358,9 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
             val row = ItemPermissionStepBinding.inflate(inflater, b.layoutStepsContainer, false)
             row.textStepNumber.text = (index + 1).toString()
             row.textStepBody.setText(OemGuideStrings.stepText(stepKey))
+            androidx.core.view.ViewCompat.setScreenReaderFocusable(row.root, true)
+            row.root.contentDescription = getString(R.string.guide_step, index + 1,
+                    row.textStepBody.text.toString().replace("›", getString(R.string.guide_then)))
             b.layoutStepsContainer.addView(row.root)
         }
 
@@ -364,10 +368,7 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
             b.textTips.visibility = View.GONE
         } else {
             b.textTips.visibility = View.VISIBLE
-            b.textTips.text = plan.tips.joinToString("\n") { if (it == com.elias.autosms.utils.SmsTipKey.RESTRICTED_TRY_SMS_FIRST &&
-                        plan.oem == com.elias.autosms.utils.OemFamily.XIAOMI)
-                    getString(R.string.perm_guide_tip_xiaomi_retry)
-                else getString(OemGuideStrings.tipText(it)) }
+            b.textTips.text = plan.tips.joinToString("\n") { getString(OemGuideStrings.tipText(it)) }
         }
     }
 
@@ -408,7 +409,17 @@ class SmsPermissionGuideSheet : BottomSheetDialogFragment() {
         // Battery optimization + OEM sleep/autostart hint
         val oem = OemPermissionGuide.detectOem(Build.MANUFACTURER, Build.BRAND)
         val hint = OemPermissionGuide.batteryHintFor(oem)
-        b.textExtraBatteryDesc.setText(OemGuideStrings.batteryHint(hint))
+        val batteryHelp = getString(OemGuideStrings.batteryHint(hint))
+        b.textExtraBatteryDesc.text = if (health.batteryUnrestricted)
+            batteryHelp.removePrefix(getString(R.string.allow_prefix)).trimStart() else batteryHelp
+        b.buttonAppInfo.setOnClickListener { SettingsIntents.openAppDetails(it.context) }
+        b.buttonAutoLaunch.visibility = if (oem in setOf(OemFamily.XIAOMI, OemFamily.OPPO,
+                OemFamily.ONEPLUS, OemFamily.VIVO, OemFamily.HUAWEI_HONOR) &&
+                !Build.BRAND.equals("realme", true) && !Build.MANUFACTURER.equals("realme", true))
+            View.VISIBLE else View.GONE
+        b.buttonAutoLaunch.setText(if (oem == OemFamily.XIAOMI || oem == OemFamily.VIVO)
+            R.string.autostart else R.string.auto_launch)
+        b.buttonAutoLaunch.setOnClickListener { SettingsIntents.openAutoLaunch(it.context, oem) }
         b.statusBatteryOk.visibility = if (health.batteryUnrestricted) View.VISIBLE else View.GONE
         b.buttonExtraBattery.visibility = if (health.batteryUnrestricted) View.GONE else View.VISIBLE
 

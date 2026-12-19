@@ -110,7 +110,11 @@ object PermissionHealth {
             }
 
     fun isInstallerNonPlayStore(installerPackage: String?): Boolean =
-            installerPackage.isNullOrBlank() || installerPackage != PLAY_STORE_PACKAGE
+            !installerPackage.isNullOrBlank() && installerPackage !in setOf(
+                    PLAY_STORE_PACKAGE, "com.android.shell", "com.sec.android.app.samsungapps",
+                    "com.xiaomi.market", "com.xiaomi.mipicks", "com.heytap.market",
+                    "com.oppo.market", "com.bbk.appstore", "com.huawei.appmarket", "com.hihonor.appmarket"
+            )
 
     fun isRestrictedSettingsLikely(
             sdkInt: Int,
@@ -245,7 +249,9 @@ object PermissionHealth {
                 val pkg = context.packageName
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val info = pm.getInstallSourceInfo(pkg)
-                    info.installingPackageName ?: info.initiatingPackageName
+                    if (Build.VERSION.SDK_INT >= 33 && info.packageSource ==
+                            android.content.pm.PackageInstaller.PACKAGE_SOURCE_STORE) null
+                    else info.installingPackageName ?: info.initiatingPackageName
                 } else {
                     @Suppress("DEPRECATION")
                     pm.getInstallerPackageName(pkg)

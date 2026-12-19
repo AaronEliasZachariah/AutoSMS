@@ -14,6 +14,7 @@ enum class OemFamily {
 
 enum class SmsStepKey {
     OPEN_SETTINGS,
+    TRY_SMS_FIRST,
     RESTRICTED_OVERFLOW_TOP_RIGHT,
     RESTRICTED_XIAOMI_BOTTOM,
     RESTRICTED_HUAWEI_MORE,
@@ -24,7 +25,6 @@ enum class SmsStepKey {
 }
 
 enum class SmsTipKey {
-    RESTRICTED_TRY_SMS_FIRST,
     XIAOMI_OTHER_PERMISSIONS
 }
 
@@ -92,6 +92,7 @@ object OemPermissionGuide {
         val steps = buildList {
             add(SmsStepKey.OPEN_SETTINGS)
             if (includeRestricted) {
+                add(SmsStepKey.TRY_SMS_FIRST)
                 add(
                         when (oem) {
                             OemFamily.XIAOMI -> SmsStepKey.RESTRICTED_XIAOMI_BOTTOM
@@ -117,7 +118,6 @@ object OemPermissionGuide {
         }
 
         val tips = buildList {
-            if (includeRestricted) add(SmsTipKey.RESTRICTED_TRY_SMS_FIRST)
             if (oem == OemFamily.XIAOMI) add(SmsTipKey.XIAOMI_OTHER_PERMISSIONS)
         }
 

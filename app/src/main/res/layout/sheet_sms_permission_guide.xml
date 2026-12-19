@@ -547,6 +547,20 @@
                                 app:cornerRadius="12dp" />
                         </LinearLayout>
 
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/buttonAutoLaunch"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:visibility="gone" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/buttonAppInfo"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/open_app_info" />
+
                         <!-- Notifications row -->
                         <LinearLayout
                             android:id="@+id/rowExtraNotifications"

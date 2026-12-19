@@ -293,7 +293,7 @@
     <string name="perm_guide_try_again">Try again</string>
     <string name="perm_guide_show_steps">Show Settings steps</string>
     <string name="perm_guide_retry_hint">AutoSMS needs SMS permission to send texts on schedule. Try again or follow the Settings steps below.</string>
-    <string name="perm_guide_restricted_explainer">Android blocks SMS for apps installed outside Google Play until you allow restricted settings.</string>
+    <string name="perm_guide_restricted_explainer">Android may require an extra step for apps installed from a downloaded file. If prompted, allow restricted settings before turning on SMS.</string>
     <string name="perm_guide_open_settings">Open settings</string>
     <string name="perm_guide_not_now">Not now</string>
     <string name="perm_guide_done">Done</string>
@@ -351,7 +351,6 @@
     <string name="perm_guide_step_return">Return to AutoSMS — texting turns on automatically.</string>
 
     <!-- OEM tips -->
-    <string name="perm_guide_tip_restricted_retry">If the option is missing, try Permissions › SMS once. Go back, tap ⋮ or scroll down, allow restricted settings, then choose Permissions › SMS › Allow.</string>
     <string name="perm_guide_tip_xiaomi_other">On some Xiaomi and Redmi phones, also check Other permissions › Service SMS.</string>
 
     <!-- OEM battery hints -->
@@ -363,7 +362,6 @@
     <string name="perm_guide_battery_generic">Tap Allow. In App info › Battery, choose Unrestricted if shown.</string>
     <string name="perm_guide_test_sms_scheduled">Test scheduled. You can cancel it in the list.</string>
     <string name="perm_guide_battery_motorola">Tap Allow. In Settings › Battery › Manage background apps › AutoSMS, choose Always allow if shown. Some models also have Battery › Auto launch management.</string>
-    <string name="perm_guide_tip_xiaomi_retry">Try App permissions › SMS once. Go back and scroll down in App info to allow restricted settings, then choose App permissions › SMS › Allow.</string>
     <string name="group_has_no_people">Add someone to this group before scheduling a text.</string>
     <plurals name="text_count">
         <item quantity="one">%d text</item>
@@ -386,4 +384,11 @@
     <string name="next_send_label">Next: %s</string>
     <string name="sent_state">Sent</string>
     <string name="paused_state">Paused</string>
+    <string name="perm_guide_try_sms_first">Try Permissions › SMS first. If Android blocks the change, tap OK and return to App info. Otherwise choose Allow and return to AutoSMS.</string>
+    <string name="guide_step">Step %1$d. %2$s</string>
+    <string name="guide_then">, then</string>
+    <string name="allow_prefix">Tap Allow.</string>
+    <string name="autostart">Open Autostart</string>
+    <string name="auto_launch">Open Auto-launch</string>
+    <string name="open_app_info">Open app info</string>
 </resources>

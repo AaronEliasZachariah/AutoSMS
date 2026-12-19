@@ -23,6 +23,26 @@ object SettingsIntents {
                 tryStart(context, Intent(Settings.ACTION_SETTINGS))
     }
 
+    // These OEM components vary by firmware. Never require a particular app to exist.
+    fun openAutoLaunch(context: Context, family: OemFamily): Boolean {
+        val targets = when (family) {
+            OemFamily.XIAOMI -> listOf("com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity")
+            OemFamily.OPPO, OemFamily.ONEPLUS -> listOf(
+                    "com.coloros.safecenter/.permission.startup.StartupAppListActivity",
+                    "com.oplus.battery/com.oplus.startupapp.view.StartupAppListActivity")
+            OemFamily.VIVO -> listOf("com.vivo.permissionmanager/.activity.BgStartUpManagerActivity",
+                    "com.iqoo.secure/.ui.phoneoptimize.AddWhiteListActivity")
+            OemFamily.HUAWEI_HONOR -> listOf(
+                    "com.huawei.systemmanager/.startupmgr.ui.StartupNormalAppListActivity",
+                    "com.hihonor.systemmanager/.startupmgr.ui.StartupNormalAppListActivity")
+            else -> emptyList()
+        }
+        return targets.any { target ->
+            val component = android.content.ComponentName.unflattenFromString(target) ?: return@any false
+            tryStart(context, Intent().setComponent(component))
+        } || openAppDetails(context)
+    }
+
     fun openNotificationSettings(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val intent =
@@ -103,6 +123,7 @@ object OemGuideStrings {
     @StringRes
     fun stepText(step: SmsStepKey): Int =
             when (step) {
+                SmsStepKey.TRY_SMS_FIRST -> R.string.perm_guide_try_sms_first
                 SmsStepKey.OPEN_SETTINGS -> R.string.perm_guide_step_open_settings
                 SmsStepKey.RESTRICTED_OVERFLOW_TOP_RIGHT -> R.string.perm_guide_step_restricted_overflow
                 SmsStepKey.RESTRICTED_XIAOMI_BOTTOM -> R.string.perm_guide_step_restricted_xiaomi
@@ -116,7 +137,6 @@ object OemGuideStrings {
     @StringRes
     fun tipText(tip: SmsTipKey): Int =
             when (tip) {
-                SmsTipKey.RESTRICTED_TRY_SMS_FIRST -> R.string.perm_guide_tip_restricted_retry
                 SmsTipKey.XIAOMI_OTHER_PERMISSIONS -> R.string.perm_guide_tip_xiaomi_other
             }
 

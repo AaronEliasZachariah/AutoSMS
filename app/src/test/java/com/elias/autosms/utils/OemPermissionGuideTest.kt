@@ -64,7 +64,8 @@ class OemPermissionGuideTest {
             assertTrue("Missing restricted step for $expectedOem", restrictedIdx >= 0)
             assertTrue("Missing allow step for $expectedOem", allowIdx >= 0)
             assertTrue("Restricted step must come before allow step for $expectedOem", restrictedIdx < allowIdx)
-            assertTrue(SmsTipKey.RESTRICTED_TRY_SMS_FIRST in plan.tips)
+            assertEquals(SmsStepKey.TRY_SMS_FIRST, plan.steps[1])
+            assertEquals(2, restrictedIdx)
 
             if (expectedOem == OemFamily.XIAOMI) {
                 assertTrue(SmsTipKey.XIAOMI_OTHER_PERMISSIONS in plan.tips)
